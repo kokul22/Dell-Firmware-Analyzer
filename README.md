@@ -33,4 +33,4 @@ DFA resolves Redfish RelatedItem links to hardware inventory where available, in
 A text match is still **not** proof of compatibility. Every result remains **Manual verification** until package applicability, exact device/revision, prerequisites, intermediate versions, release notes, and deployment path have been checked. Broad family-only candidates are counted but deliberately not presented as recommended packages. "Not found" is not proof no update exists. The tool never stages, installs, or flashes firmware.
 
 ## Outputs and privacy
-CLI exports Excel and JSON; browser UI exports CSV. TSR files can contain service tags, serials, hostnames, and configuration. Do not commit TSR archives, catalogs, reports, or credentials.
+CLI exports Excel and JSON; browser UI exports inventory/recommendation CSV files and a complete analysis JSON file. TSR files can contain service tags, serials, hostnames, and configuration. Do not commit TSR archives, catalogs, reports, or credentials.
