@@ -3,11 +3,10 @@ import json
 import tempfile
 import pandas as pd
 import streamlit as st
-import re
 
 def _safe_dataframe(frame):
     def safe(value):
-        if isinstance(value, str) and re.match(r"^[\\s\\x00-\\x1f]*[=+@-]", value):
+        if isinstance(value, str) and value.lstrip()[:1] in "=+@-":
             return "'" + value
         return value
     return frame.map(safe)
