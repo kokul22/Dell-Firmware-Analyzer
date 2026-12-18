@@ -65,7 +65,10 @@ def _date(s):
     try:return datetime.fromisoformat(s.replace("Z","+00:00"))
     except Exception:return datetime.min.replace(tzinfo=timezone.utc)
 def _ver(s):
-    return tuple(map(int,s.lstrip("vV").split("."))) if re.fullmatch(r"[vV]?\d+(?:\.\d+){1,5}",s.strip()) else None
+    """Parse strictly numeric firmware versions, including Dell numeric hyphen suffixes."""
+    value=str(s or "").strip().lstrip("vV")
+    if not re.fullmatch(r"\d+(?:\.\d+){1,5}(?:-\d+)?",value):return None
+    return tuple(int(x) for x in re.split(r"[.-]",value))
 def _url(base,path):
     if path.startswith(("http://","https://")):return path
     return "https://"+base.strip("/")+"/"+path.lstrip("/") if not base.startswith("http") else base.rstrip("/")+"/"+path.lstrip("/")
@@ -77,7 +80,13 @@ def _identity_match(component,model,part,manufacturer,candidate):
     # Never infer identity from manufacturer or broad family alone.
     return "Not established"
 def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
-    base=catalog_manifest.get("baseLocation") or "downloads.dell.com";model_rows=[x for x in catalog_rows if _model_supported(x,model)]
+    """Compare Installed TSR rows with server-applicable catalog packages.
+
+    A package match is a research candidate only. This function never approves or
+    deploys firmware; unresolved applicability and prerequisites remain manual.
+    """
+    base=catalog_manifest.get("baseLocation") or "downloads.dell.com"
+    model_rows=[x for x in catalog_rows if _model_supported(x,model)]
     out=[];seen=set()
     for row in firmware_rows:
         if str(row.get("Inventory State","")).lower()!="installed":continue
@@ -85,24 +94,56 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         if key in seen:continue
         seen.add(key)
         comp=str(row.get("Component","Unknown"));family=_family(comp)
-        if not family:out.append({"Component":comp,"Installed Version":row.get("Version",""),"Hardware Model":row.get("Hardware Model",""),"Status":"Manual verification","Identity Assessment":"Not established","Reason":"Component family could not be classified."});continue
+        if not family:
+            out.append({"Component":comp,"Installed Version":row.get("Version",""),"Hardware Model":row.get("Hardware Model",""),"Status":"Manual verification","Identity Assessment":"Not established","Version Assessment":"Not assessed","Reason":"Component family could not be classified."})
+            continue
         broad=[x for x in model_rows if _family(" ".join(str(x.get(k,"")) for k in ("name","description","component_type","category")))==family and x.get("path") and x.get("vendor_version")]
-        identity=json.loads(row.get("Hardware Identity") or "[]")
+        try:identity=json.loads(row.get("Hardware Identity") or "[]")
+        except (TypeError,ValueError):identity=[]
         device_models=list(dict.fromkeys(x.get("Model","") for x in identity if x.get("Model")))
         part_numbers=list(dict.fromkeys(x.get("PartNumber","") for x in identity if x.get("PartNumber")))
         manufacturers=list(dict.fromkeys(x.get("Manufacturer","") for x in identity if x.get("Manufacturer")))
         exact=[]
         for candidate in broad:
-            assessments=[_identity_match(comp,m,p,man,candidate) for m in device_models for p in part_numbers or [""] for man in manufacturers or [""]]
-            if any(x.startswith("Exact") for x in assessments):exact.append((candidate,next(x for x in assessments if x.startswith("Exact"))))
-        pool=exact
-        if not pool:
-            out.append({"Component":comp,"Installed Version":row.get("Version",""),"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":"","Identity Assessment":"Not established","Version Assessment":"Not assessed","Status":"Manual verification" if broad else "Not found in catalog","Reason":"No catalog package contained the exact Redfish hardware model or part number. Broad family candidates are deliberately withheld as recommendations.","Download URL":"","Package":""})
+            proof=next((_identity_match(comp,m,p,man,candidate) for m in device_models for p in (part_numbers or [""]) for man in (manufacturers or [""]) if _identity_match(comp,m,p,man,candidate).startswith("Exact")),None)
+            # BIOS and iDRAC packages are platform firmware: a catalog package
+            # explicitly supporting this server model is the relevant identity.
+            if proof:exact.append((candidate,proof))
+            elif family in ("BIOS","iDRAC") and model and _model_supported(candidate,model):
+                exact.append((candidate,"Server model + component-family applicability match"))
+        if not exact:
+            out.append({"Component":comp,"Installed Version":row.get("Version",""),"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":"","Identity Assessment":"Not established","Version Assessment":"Not assessed","Status":"Manual verification" if broad else "Not found in catalog","Reason":"No exact hardware identity match was established. BIOS/iDRAC require a catalog package explicitly supporting this server model; broad family matches are withheld.","Download URL":"","Package":""})
             continue
-        pool.sort(key=lambda pair:_date(pair[0].get("release_date","")),reverse=True);best,proof=pool[0]
-        iv,cv=_ver(str(row.get("Version",""))),_ver(str(best.get("vendor_version","")))
-        va="Not safely comparable" if iv is None or cv is None else ("Catalog version numerically newer" if cv>iv else "Numeric versions match" if cv==iv else "Installed version numerically newer or scheme differs")
-        out.append({"Component":comp,"Installed Version":row.get("Version",""),"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":best.get("vendor_version",""),"Identity Assessment":proof,"Version Assessment":va,"Status":"Manual verification","Reason":"Exact model/part text appears in the catalog package metadata. Still verify supported-system entry, OS/firmware prerequisites, minimum intermediate versions, release notes and deployment path; this tool does not approve or deploy updates.","Release Date":best.get("release_date",""),"Download URL":_url(base,best.get("path","")),"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id","")})
+        installed=str(row.get("Version","")).strip()
+        # Prefer the highest parseable vendor version, not simply the newest
+        # release date. If versions are opaque, retain newest-date ordering.
+        def candidate_order(pair):
+            version=_ver(pair[0].get("vendor_version",""))
+            return (version is not None,version or (),_date(pair[0].get("release_date","")))
+        exact.sort(key=candidate_order,reverse=True)
+        best,proof=exact[0]
+        iv,cv=_ver(installed),_ver(str(best.get("vendor_version","")))
+        if iv is not None and cv is not None and cv==iv:
+            va="Installed version matches catalog version"
+            status="Already Current"
+            reason="Installed firmware version matches the exact-identity catalog package. No update link is presented."
+            download_url=""
+        elif iv is not None and cv is not None and cv>iv:
+            va="Catalog version numerically newer"
+            status="Manual verification"
+            reason="A newer catalog candidate was found for the matched hardware. Validate supported-system applicability, prerequisites, minimum intermediate versions, release notes and deployment path before any change."
+            download_url=_url(base,best.get("path",""))
+        elif iv is not None and cv is not None and cv<iv:
+            va="Installed version is newer than catalog entry"
+            status="Manual verification"
+            reason="The matching catalog entry is older than the installed version; no downgrade is recommended. Check for a newer catalog revision."
+            download_url=""
+        else:
+            va="Not safely comparable"
+            status="Manual verification"
+            reason="Hardware identity matched, but firmware version formats cannot be safely compared. Verify the release notes and installed version manually."
+            download_url=_url(base,best.get("path","")) if installed.lower()!=str(best.get("vendor_version","")).strip().lower() else ""
+        out.append({"Component":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":best.get("vendor_version",""),"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id","")})
     return out
 def save_catalog_metadata(path,manifest,count):
     p=Path(path);p.with_suffix(p.suffix+".json").write_text(json.dumps({"catalog_file":p.name,"downloaded_utc":datetime.now(timezone.utc).isoformat(),"catalog_version":manifest.get("version",""),"base_location":manifest.get("baseLocation",""),"software_components":count},indent=2),encoding="utf-8")
