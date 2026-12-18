@@ -60,6 +60,21 @@ class CLIPipelineTests(unittest.TestCase):
                 compressed.write(xml)
         return path
 
+    def test_inventory_only_report_keeps_empty_recommendations_sheet(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tsr = self._make_tsr(root)
+            report = analyze(tsr, root / "reports")
+            workbook = load_workbook(report, read_only=True)
+            self.assertEqual(workbook.sheetnames, [
+                "Server Summary", "Firmware Inventory",
+                "Firmware Recommendations", "Parser Notes"
+            ])
+            sheet = workbook["Firmware Recommendations"]
+            self.assertEqual(sheet.max_row, 1)
+            self.assertIn("Component", [cell.value for cell in next(sheet.iter_rows())])
+            workbook.close()
+
     def test_analyze_creates_excel_and_json_from_tsr_and_catalog(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
