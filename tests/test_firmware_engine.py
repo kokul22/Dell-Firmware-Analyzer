@@ -1,6 +1,6 @@
 import json
 import unittest
-from modules.firmware_engine import _model_supported, _identity_match, _ver, _catalog_family, compare_firmware
+from modules.firmware_engine import _model_supported, _identity_match, _ver, _date, _catalog_family, compare_firmware
 
 
 class FirmwareMatchingTests(unittest.TestCase):
@@ -28,6 +28,22 @@ class FirmwareMatchingTests(unittest.TestCase):
     def test_numeric_versions_ignore_trailing_zero_components(self):
         self.assertEqual(_ver("1.2"), _ver("1.2.0"))
         self.assertEqual(_ver("8.14.0.0.18-14"), (8, 14, 0, 0, 18, 14))
+
+    def test_catalog_dates_are_normalized_to_utc(self):
+        from datetime import timezone
+        self.assertEqual(_date("2025-01-01").tzinfo, timezone.utc)
+        self.assertLess(_date("2025-01-01"), _date("2025-01-02T00:00:00Z"))
+
+    def test_candidate_sort_handles_date_only_and_missing_release_dates(self):
+        row={"Inventory State":"Installed","Component":"RAID.SL Firmware Inventory","Version":"8.14.0.0.18-14",
+             "Hardware Identity":json.dumps([{"Manufacturer":"DELL","Model":"PERC H965i Front"}])}
+        dated={"name":"PERC H965i Front Controller firmware","description":"PERC H965i Front",
+               "component_type":"Firmware","category":"Storage","vendor_version":"8.19.0.0.18-65",
+               "path":"FOLDER/dated.exe","supported_systems":["R570"],"release_date":"2025-01-01"}
+        undated=dict(dated, name="PERC H965i Front Controller firmware alternate", path="FOLDER/undated.exe", release_date="")
+        result=compare_firmware("PowerEdge R570",[row],{},[dated,undated])[0]
+        self.assertEqual(result["Status"],"Manual verification")
+        self.assertTrue(result["Package"].startswith("PERC H965i Front"))
 
     def test_equal_drive_version_is_already_current_without_download(self):
         row={"Inventory State":"Installed","Component":"Drive Firmware Inventory","Version":"SBSA",
