@@ -28,7 +28,7 @@ class FirmwareMatchingTests(unittest.TestCase):
     def test_equal_drive_version_is_already_current_without_download(self):
         row={"Inventory State":"Installed","Component":"Drive Firmware Inventory","Version":"SBSA",
              "Hardware Identity":json.dumps([{"Manufacturer":"SEAGATE","Model":"BL2400MM0159","PartNumber":"TH-01D0F5-SGT00-64H-008R-A03"}])}
-        package={"name":"Seagate SBSA for model BL2400MM0159","description":"BL2400MM0159","vendor_version":"SBSA",
+        package={"name":"Seagate SBSA for model BL2400MM0159","description":"BL2400MM0159","component_type":"Firmware","category":"Storage","vendor_version":"SBSA",
                  "path":"FOLDER/example.exe","supported_systems":["R570"],"release_date":"2025-04-14"}
         result=compare_firmware("PowerEdge R570",[row],{},[package])[0]
         self.assertEqual(result["Status"],"Already Current")
@@ -37,9 +37,9 @@ class FirmwareMatchingTests(unittest.TestCase):
     def test_newer_perc_candidate_stays_manual_and_is_exact_model(self):
         row={"Inventory State":"Installed","Component":"RAID.SL Firmware Inventory","Version":"8.14.0.0.18-14",
              "Hardware Identity":json.dumps([{"Manufacturer":"DELL","Model":"PERC H965i Front"}])}
-        package={"name":"PERC H965i Front Controller firmware","description":"PERC H965i Front",
+        package={"name":"PERC H965i Front Controller firmware","description":"PERC H965i Front","component_type":"Firmware","category":"Storage",
                  "vendor_version":"8.19.0.0.18-65","path":"FOLDER/perc.exe","supported_systems":["R570"]}
-        wrong={"name":"PERC H965e Adapter firmware","description":"PERC H965e Adapter",
+        wrong={"name":"PERC H965e Adapter firmware","description":"PERC H965e Adapter","component_type":"Firmware","category":"Storage",
                "vendor_version":"9.0.0.0","path":"FOLDER/wrong.exe","supported_systems":["R570"]}
         result=compare_firmware("PowerEdge R570",[row],{},[package,wrong])[0]
         self.assertEqual(result["Status"],"Manual verification")
@@ -86,7 +86,7 @@ class FirmwareMatchingTests(unittest.TestCase):
 
     def test_bios_uses_explicit_server_applicability(self):
         row={"Inventory State":"Installed","Component":"BIOS Firmware Inventory","Version":"1.9.5","Hardware Identity":"[]"}
-        package={"name":"Dell BIOS update","description":"BIOS for PowerEdge R570","vendor_version":"1.10.5",
+        package={"name":"Dell Server PowerEdge BIOS update","description":"BIOS for PowerEdge R570","component_type":"Firmware","category":"BIOS","vendor_version":"1.10.5",
                  "path":"FOLDER/bios.exe","supported_systems":["R570"]}
         result=compare_firmware("PowerEdge R570",[row],{},[package])[0]
         self.assertEqual(result["Identity Assessment"],"Server model + component-family applicability match")
