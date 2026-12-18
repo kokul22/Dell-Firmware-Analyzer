@@ -1,6 +1,10 @@
+import gzip
 import json
+import tempfile
 import unittest
-from modules.firmware_engine import _model_supported, _identity_match, _ver, _date, _catalog_family, compare_firmware
+from pathlib import Path
+from unittest.mock import patch
+from modules.firmware_engine import _model_supported, _identity_match, _ver, _date, _catalog_family, compare_firmware, parse_catalog
 
 
 class FirmwareMatchingTests(unittest.TestCase):
@@ -111,6 +115,23 @@ class FirmwareMatchingTests(unittest.TestCase):
         result=compare_firmware("PowerEdge R570",[row],{},[package])[0]
         self.assertEqual(result["Identity Assessment"],"Server model + component-family applicability match")
         self.assertEqual(result["Status"],"Manual verification")
+
+    def test_catalog_file_size_limit_is_enforced(self):
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"catalog.xml"
+            path.write_text("<Catalog/>",encoding="utf-8")
+            with patch("modules.firmware_engine.MAX_CATALOG_BYTES",4):
+                with self.assertRaisesRegex(ValueError,"compressed/file-size limit"):
+                    parse_catalog(path)
+
+    def test_catalog_decompressed_size_limit_is_enforced(self):
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"catalog.xml.gz"
+            with gzip.open(path,"wb") as stream:
+                stream.write(b"<Catalog>" + b" " * 256 + b"</Catalog>")
+            with patch("modules.firmware_engine.MAX_CATALOG_UNCOMPRESSED_BYTES",64):
+                with self.assertRaisesRegex(ValueError,"uncompressed-size limit"):
+                    parse_catalog(path)
 
 
 if __name__=="__main__":
