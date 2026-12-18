@@ -95,6 +95,24 @@ class CLIPipelineTests(unittest.TestCase):
             payload = json.loads((output / "synthetic_tsr_analysis.json").read_text(encoding="utf-8"))
             self.assertEqual(payload["catalog"]["status"], "failed")
 
+    def test_cli_returns_zero_when_catalog_processing_succeeds(self):
+        import sys
+        from unittest.mock import patch
+        from main import main
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tsr = self._make_tsr(root)
+            catalog = self._make_catalog(root)
+            output = root / "reports"
+            with patch.object(sys, "argv", [
+                "main.py", str(tsr), "--catalog", str(catalog),
+                "--output", str(output)
+            ]):
+                self.assertEqual(main(), 0)
+            payload = json.loads((output / "synthetic_tsr_analysis.json").read_text(encoding="utf-8"))
+            self.assertEqual(payload["catalog"]["status"], "parsed")
+
     def test_analyze_creates_excel_and_json_from_tsr_and_catalog(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
