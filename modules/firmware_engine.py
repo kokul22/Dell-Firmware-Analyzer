@@ -75,8 +75,8 @@ def _url(base,path):
 def _identity_match(component,model,part,manufacturer,candidate):
     text=" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category")).lower()
     model=model.strip().lower();part=part.strip().lower();manufacturer=manufacturer.strip().lower()
-    if part and len(part)>=5 and part in text:return "Exact part-number text match"
-    if model and len(model)>=6 and model in text:return "Exact hardware-model text match"
+    if part and len(part)>=5 and part in text:return "Exact part-number text match: "+part.upper()
+    if model and len(model)>=6 and model in text:return "Exact hardware-model text match: "+model
     # Never infer identity from manufacturer or broad family alone.
     return "Not established"
 def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
@@ -97,12 +97,21 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         if not family:
             out.append({"Component":comp,"Installed Version":row.get("Version",""),"Hardware Model":row.get("Hardware Model",""),"Status":"Manual verification","Identity Assessment":"Not established","Version Assessment":"Not assessed","Reason":"Component family could not be classified."})
             continue
-        broad=[x for x in model_rows if _family(" ".join(str(x.get(k,"")) for k in ("name","description","component_type","category")))==family and x.get("path") and x.get("vendor_version")]
         try:identity=json.loads(row.get("Hardware Identity") or "[]")
         except (TypeError,ValueError):identity=[]
         device_models=list(dict.fromkeys(x.get("Model","") for x in identity if x.get("Model")))
         part_numbers=list(dict.fromkeys(x.get("PartNumber","") for x in identity if x.get("PartNumber")))
         manufacturers=list(dict.fromkeys(x.get("Manufacturer","") for x in identity if x.get("Manufacturer")))
+        def candidate_family(candidate):
+            return _family(" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category")))
+        # Keep same-family packages as research candidates. Also allow a package
+        # with an exact device model/part match even when Dell's catalog labels
+        # its component family opaquely (common with drive firmware packages).
+        broad=[x for x in model_rows if x.get("path") and x.get("vendor_version") and
+               (candidate_family(x)==family or any(
+                   _identity_match(comp,m,p,man,x).startswith("Exact")
+                   for m in device_models for p in (part_numbers or [""])
+                   for man in (manufacturers or [""]))) ]
         exact=[]
         for candidate in broad:
             proof=next((_identity_match(comp,m,p,man,candidate) for m in device_models for p in (part_numbers or [""]) for man in (manufacturers or [""]) if _identity_match(comp,m,p,man,candidate).startswith("Exact")),None)
