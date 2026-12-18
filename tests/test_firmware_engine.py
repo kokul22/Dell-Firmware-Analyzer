@@ -1,6 +1,6 @@
 import json
 import unittest
-from modules.firmware_engine import _model_supported, _identity_match, _ver, compare_firmware
+from modules.firmware_engine import _model_supported, _identity_match, _ver, _catalog_family, compare_firmware
 
 
 class FirmwareMatchingTests(unittest.TestCase):
@@ -46,6 +46,43 @@ class FirmwareMatchingTests(unittest.TestCase):
         self.assertEqual(result["Catalog Version Candidate"],"8.19.0.0.18-65")
         self.assertIn("PERC H965i Front",result["Identity Assessment"])
         self.assertTrue(result["Download URL"].endswith("FOLDER/perc.exe"))
+
+
+    def test_tpm_prerequisite_text_cannot_match_bios(self):
+        tpm={"name":"Dell PowerEdge 17G Trusted Platform Module 2.0 Firmware 7.2.4.1",
+             "description":"TPM firmware. BIOS version 1.0 or later",
+             "component_type":"Firmware","category":"Security","vendor_version":"7.2.4.1",
+             "path":"FOLDER/tpm.exe","supported_systems":["R570"]}
+        self.assertEqual(_catalog_family(tpm),"TPM")
+        row={"Inventory State":"Installed","Component":"BIOS Firmware Inventory","Version":"1.9.5","Hardware Identity":"[]"}
+        result=compare_firmware("PowerEdge R570",[row],{},[tpm])[0]
+        self.assertEqual(result["Status"],"Not found in catalog")
+        self.assertEqual(result["Download URL"],"")
+
+    def test_driver_pack_cannot_match_idrac(self):
+        driver={"name":"Dell OS Driver Pack",
+                "description":"OS Driver Pack for PowerEdge 17G servers. Contains applicable storage drivers.",
+                "component_type":"Application","category":"Drivers for OS Deployment",
+                "vendor_version":"26.10.01","path":"FOLDER/driverpack.exe","supported_systems":["R570"]}
+        self.assertIsNone(_catalog_family(driver))
+        row={"Inventory State":"Installed","Component":"BMC Firmware Inventory","Version":"1.30.40.51",
+             "Hardware Identity":json.dumps([{"Model":"17G Monolithic","PartNumber":"0GVY91"}])}
+        result=compare_firmware("PowerEdge R570",[row],{},[driver])[0]
+        self.assertEqual(result["Status"],"Not found in catalog")
+        self.assertEqual(result["Download URL"],"")
+
+    def test_idrac_service_module_is_not_idrac_firmware(self):
+        ism={"name":"Dell EMC iDRAC Service Module Installer for OS DUP, v6.2.0.0",
+             "description":"iDRAC Service Module integrates OS features with iDRAC.",
+             "component_type":"Application","category":"Systems Management",
+             "vendor_version":"6.2.0.0","path":"FOLDER/ism.exe","supported_systems":["R570"]}
+        self.assertIsNone(_catalog_family(ism))
+
+    def test_real_idrac_firmware_metadata_classifies_as_idrac(self):
+        item={"name":"iDRAC 1.30.65.51","description":"iDRAC 1.30.65.51",
+              "component_type":"Firmware","category":"iDRAC with Lifecycle Controller",
+              "vendor_version":"1.30.65.51","path":"FOLDER/idrac.exe","supported_systems":["R570"]}
+        self.assertEqual(_catalog_family(item),"iDRAC")
 
     def test_bios_uses_explicit_server_applicability(self):
         row={"Inventory State":"Installed","Component":"BIOS Firmware Inventory","Version":"1.9.5","Hardware Identity":"[]"}
