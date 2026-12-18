@@ -56,11 +56,33 @@ def _model_supported(item,model):
     target=re.sub(r"\s+"," ",model.lower().strip())
     aliases=[target]+re.findall(r"\b(?:r|t|mx|xe)\d{3,4}[a-z0-9-]*\b",target)
     return any(re.search(r"(?<![a-z0-9])"+re.escape(a)+r"(?![a-z0-9])",re.sub(r"\s+"," ",s.lower())) for s in item.get("supported_systems",[]) for a in aliases if a)
-FAMILIES={"BIOS":(r"\bbios\b",),"iDRAC":(r"\bidrac\b","remote access controller",r"\bbmc\b","lifecycle controller"),"PERC/RAID":(r"\bperc\b",r"\braid\b","raid controller"),"NIC/Network":(r"\bnic\b","network adapter","ethernet","network controller"),"Backplane":("backplane","expander"),"CPLD/FPGA":(r"\bcpld\b",r"\bfpga\b"),"Drive":(r"\bdrive\b","hard drive","solid state",r"\bssd\b",r"\bhdd\b"),"TPM":(r"\btpm\b",)}
+FAMILIES={"BIOS":(r"\\bbios\\b",),"iDRAC":(r"\\bidrac\\b","remote access controller",r"\\bbmc\\b","lifecycle controller"),"PERC/RAID":(r"\\bperc\\b",r"\\braid\\b","raid controller"),"NIC/Network":(r"\\bnic\\b","network adapter","ethernet","network controller"),"Backplane":("backplane","expander"),"CPLD/FPGA":(r"\\bcpld\\b",r"\\bfpga\\b"),"Drive":(r"\\bdrive\\b","hard drive","solid state",r"\\bssd\\b",r"\\bhdd\\b"),"TPM":(r"\\btpm\\b",)}
 def _family(text):
     for fam,pats in FAMILIES.items():
         if any(re.search(p,text,re.I) for p in pats):return fam
     return None
+
+def _catalog_family(candidate):
+    """Classify from primary package metadata, not incidental prerequisite text."""
+    name=str(candidate.get("name","")).strip()
+    category=str(candidate.get("category","")).strip().lower()
+    component_type=str(candidate.get("component_type","")).strip().lower()
+    n=name.lower()
+    if re.search(r"\\b(idrac service module|ism)\\b",n): return None
+    if "drivers for os deployment" in category or "driver pack" in n: return None
+    if "diagnostic" in category or "diagnostic" in n: return None
+    if "trusted platform module" in n or re.search(r"\\btpm\\b",category): return "TPM"
+    if category=="bios" or component_type=="bios" or re.match(r"^dell server poweredge bios\\b",n): return "BIOS"
+    if "idrac with lifecycle controller" in category or re.match(r"^idrac(?:\\s|$)",n) or "remote access controller firmware" in n: return "iDRAC"
+    if re.search(r"\\bperc\\b|\\braid controller\\b",n) or "raid controller" in category: return "PERC/RAID"
+    if re.search(r"\\b(backplane|expander)\\b",n) or "backplane" in category: return "Backplane"
+    if re.search(r"\\b(cpld|fpga)\\b",n): return "CPLD/FPGA"
+    if re.search(r"\\b(network adapter|ethernet controller|nic firmware)\\b",n) or "network" in category: return "NIC/Network"
+    if any(x in category for x in ("sas drive","sata drive","hard drive","solid state drive")) or re.search(r"\\b(drive|ssd|hdd)\\b",n): return "Drive"
+    return None
+
+def _is_firmware_package(candidate):
+    return str(candidate.get("component_type","")).strip().lower()=="firmware"
 def _date(s):
     try:return datetime.fromisoformat(s.replace("Z","+00:00"))
     except Exception:return datetime.min.replace(tzinfo=timezone.utc)
@@ -95,6 +117,8 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         if key in seen:continue
         seen.add(key)
         comp=str(row.get("Component","Unknown"));family=_family(comp)
+        if re.search(r"service module installer|driver pack|diagnostics|bootstrap os",comp,re.I):
+            family=None
         if not family:
             out.append({"Component":comp,"Installed Version":row.get("Version",""),"Hardware Model":row.get("Hardware Model",""),"Status":"Manual verification","Identity Assessment":"Not established","Version Assessment":"Not assessed","Reason":"Component family could not be classified."})
             continue
@@ -104,12 +128,13 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         part_numbers=list(dict.fromkeys(x.get("PartNumber","") for x in identity if x.get("PartNumber")))
         manufacturers=list(dict.fromkeys(x.get("Manufacturer","") for x in identity if x.get("Manufacturer")))
         def candidate_family(candidate):
-            return _family(" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category")))
+            return _catalog_family(candidate)
         # Keep same-family packages as research candidates. Also allow a package
         # with an exact device model/part match even when Dell's catalog labels
         # its component family opaquely (common with drive firmware packages).
         broad=[x for x in model_rows if x.get("path") and x.get("vendor_version") and
-               (candidate_family(x)==family or (candidate_family(x) is None and any(
+               _is_firmware_package(x) and
+               (candidate_family(x)==family or (candidate_family(x) is None and family not in ("BIOS","iDRAC","TPM") and any(
                    _identity_match(comp,m,p,man,x).startswith("Exact")
                    for m in device_models for p in (part_numbers or [""])
                    for man in (manufacturers or [""])))) ]
