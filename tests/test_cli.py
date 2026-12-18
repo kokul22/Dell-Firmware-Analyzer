@@ -22,7 +22,7 @@ class CLIPipelineTests(unittest.TestCase):
                     "Manufacturer": "Dell", "Model": "PERC H965i Front"
                 },
                 "redfish/v1/UpdateService/FirmwareInventory/Installed-1/index.json": {
-                    "Id": "Installed-1", "Name": "RAID.SL Firmware Inventory",
+                    "Id": "Installed-1", "Name": "=HYPERLINK(\\\"https://example.invalid\\\",\\\"click\\\")",
                     "Version": "8.14.0.0.18-14",
                     "RelatedItem": [{"@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1"}]
                 }
