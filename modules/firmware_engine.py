@@ -90,7 +90,9 @@ def _ver(s):
     """Parse strictly numeric firmware versions, including Dell numeric hyphen suffixes."""
     value=str(s or "").strip().lstrip("vV")
     if not re.fullmatch(r"\d+(?:\.\d+){1,5}(?:-\d+)?",value):return None
-    return tuple(int(x) for x in re.split(r"[.-]",value))
+    parts=[int(x) for x in re.split(r"[.-]",value)]
+    while len(parts)>1 and parts[-1]==0:parts.pop()
+    return tuple(parts)
 def _url(base,path):
     if path.startswith(("http://","https://")):return path
     return "https://"+base.strip("/")+"/"+path.lstrip("/") if not base.startswith("http") else base.rstrip("/")+"/"+path.lstrip("/")
