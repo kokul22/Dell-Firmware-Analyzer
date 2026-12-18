@@ -63,6 +63,22 @@ class TSRParserTests(unittest.TestCase):
         self.assertTrue(any("No Redfish FirmwareInventory" in w for w in warnings))
 
 
+    def test_outer_zip_entry_limit_is_enforced(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.zip"
+            path.write_bytes(self._make_tsr())
+            with patch("modules.tsr_parser.MAX_ZIP_ENTRIES", 0):
+                with self.assertRaisesRegex(ValueError, "Outer TSR ZIP contains too many entries"):
+                    parse_tsr(path)
+
+    def test_nested_zip_entry_limit_is_enforced(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.zip"
+            path.write_bytes(self._make_tsr())
+            with patch("modules.tsr_parser.MAX_ZIP_ENTRIES", 1):
+                with self.assertRaisesRegex(ValueError, "Nested TSR ZIP contains too many entries"):
+                    parse_tsr(path)
+
     def test_redfish_archive_member_limit_is_enforced(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "sample.zip"
