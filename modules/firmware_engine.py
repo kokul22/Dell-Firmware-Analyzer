@@ -108,10 +108,10 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         # with an exact device model/part match even when Dell's catalog labels
         # its component family opaquely (common with drive firmware packages).
         broad=[x for x in model_rows if x.get("path") and x.get("vendor_version") and
-               (candidate_family(x)==family or any(
+               (candidate_family(x)==family or (candidate_family(x) is None and any(
                    _identity_match(comp,m,p,man,x).startswith("Exact")
                    for m in device_models for p in (part_numbers or [""])
-                   for man in (manufacturers or [""]))) ]
+                   for man in (manufacturers or [""])))) ]
         exact=[]
         for candidate in broad:
             proof=next((_identity_match(comp,m,p,man,candidate) for m in device_models for p in (part_numbers or [""]) for man in (manufacturers or [""]) if _identity_match(comp,m,p,man,candidate).startswith("Exact")),None)
