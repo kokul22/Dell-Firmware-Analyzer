@@ -1,0 +1,30 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+.env.*
+
+# Sensitive TSR inputs and generated reports
+uploads/
+reports/
+*.tsr
+*.zip
+*.tar
+*.tar.gz
+*.gz
+*.xlsx
+*.xls
+*.csv
+*.json
+
+# Local Dell catalog cache
+catalogs/*
+!catalogs/.gitkeep
+
+.streamlit/secrets.toml
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
