@@ -5,6 +5,21 @@ from pathlib import Path
 DEFAULT_CATALOG_URL="https://downloads.dell.com/catalog/Catalog.xml.gz"
 DEFAULT_DOWNLOAD_BASE="https://downloads.dell.com/"
 MAX_CATALOG_BYTES=600*1024*1024
+MAX_CATALOG_UNCOMPRESSED_BYTES=2*1024*1024*1024
+
+class _LimitedReader:
+    """Bound bytes consumed from a catalog, including decompressed gzip data."""
+    def __init__(self, stream, limit):
+        self.stream=stream
+        self.limit=limit
+        self.total=0
+    def read(self, size=-1):
+        remaining=self.limit-self.total
+        data=self.stream.read(remaining+1 if size<0 else min(size,remaining+1))
+        self.total+=len(data)
+        if self.total>self.limit:
+            raise ValueError(f"Catalog exceeds {self.limit} byte uncompressed-size limit")
+        return data
 def _local(tag):return tag.rsplit("}",1)[-1].lower()
 def _texts(node,names):
     out=[]
@@ -39,11 +54,14 @@ def download_catalog(url=DEFAULT_CATALOG_URL,cache_dir="catalogs",force=False):
     return target
 def parse_catalog(path):
     p=Path(path)
+    if p.stat().st_size>MAX_CATALOG_BYTES:
+        raise ValueError(f"Catalog exceeds {MAX_CATALOG_BYTES} byte compressed/file-size limit")
     with p.open("rb") as f:magic=f.read(2)
     opener=gzip.open if magic==b"\x1f\x8b" else open
     rows=[];manifest={}
     with opener(p,"rb") as f:
-        it=ET.iterparse(f,events=("start","end"));_,root=next(it);manifest=dict(root.attrib)
+        bounded=_LimitedReader(f,MAX_CATALOG_UNCOMPRESSED_BYTES)
+        it=ET.iterparse(bounded,events=("start","end"));_,root=next(it);manifest=dict(root.attrib)
         for event,e in it:
             if event!="end" or _local(e.tag)!="softwarecomponent":continue
             a={k.lower():v for k,v in e.attrib.items()};ss=[]
