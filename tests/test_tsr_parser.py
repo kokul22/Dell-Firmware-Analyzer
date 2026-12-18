@@ -3,6 +3,7 @@ import json
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
 from pathlib import Path
 
@@ -60,6 +61,23 @@ class TSRParserTests(unittest.TestCase):
             metadata, rows, warnings = parse_tsr(path)
         self.assertEqual(rows, [])
         self.assertTrue(any("No Redfish FirmwareInventory" in w for w in warnings))
+
+
+    def test_redfish_archive_member_limit_is_enforced(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.zip"
+            path.write_bytes(self._make_tsr())
+            with patch("modules.tsr_parser.MAX_TAR_MEMBERS", 1):
+                with self.assertRaisesRegex(ValueError, "too many members"):
+                    parse_tsr(path)
+
+    def test_redfish_archive_declared_size_limit_is_enforced(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.zip"
+            path.write_bytes(self._make_tsr())
+            with patch("modules.tsr_parser.MAX_TAR_TOTAL_SIZE", 1):
+                with self.assertRaisesRegex(ValueError, "uncompressed-size limit"):
+                    parse_tsr(path)
 
     def test_invalid_outer_zip_has_clear_error(self):
         with tempfile.TemporaryDirectory() as td:
