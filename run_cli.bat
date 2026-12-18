@@ -1,5 +1,9 @@
 @echo off
 python main.py %*
-if errorlevel 1 echo.
-if errorlevel 1 echo Dell Firmware Analyzer exited with an error. Review the message above.
-pause
+set "EXIT_CODE=%ERRORLEVEL%"
+if not "%EXIT_CODE%"=="0" (
+    echo.
+    echo Dell Firmware Analyzer exited with code %EXIT_CODE%. Review the message above.
+    pause
+)
+exit /b %EXIT_CODE%
