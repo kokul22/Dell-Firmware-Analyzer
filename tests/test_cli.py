@@ -1,0 +1,67 @@
+import gzip
+import io
+import json
+import tarfile
+import tempfile
+import unittest
+import zipfile
+from pathlib import Path
+
+from openpyxl import load_workbook
+from main import analyze
+
+
+class CLIPipelineTests(unittest.TestCase):
+    def _make_tsr(self, root):
+        redfish = io.BytesIO()
+        with tarfile.open(fileobj=redfish, mode="w:gz"):
+            pass
+        inner = io.BytesIO()
+        with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("tsr/metadata.json", json.dumps({
+                "Make": "Dell Inc.", "Model": "PowerEdge R570",
+                "ServiceTag": "SANITIZED", "OSName": "Test OS",
+                "HostName": "synthetic-host"
+            }))
+            archive.writestr("tsr/hardware/sysinfo/inventory/redfishidracwalk.tar.gz", redfish.getvalue())
+        outer = root / "synthetic_tsr.zip"
+        with zipfile.ZipFile(outer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("synthetic_tsr.zip", inner.getvalue())
+        return outer
+
+    def _make_catalog(self, root):
+        xml = b'''<?xml version="1.0" encoding="UTF-8"?>
+<Catalog version="test-1" baseLocation="downloads.dell.com">
+  <SoftwareComponent vendorVersion="1.0.0" path="FOLDER/test.exe">
+    <Name>Dell Test Firmware</Name><Description>Synthetic test package</Description>
+    <ComponentType>Firmware</ComponentType><Category>Storage</Category>
+    <SupportedSystems><Display>PowerEdge R570</Display></SupportedSystems>
+  </SoftwareComponent>
+</Catalog>'''
+        path = root / "catalog.xml.gz"
+        with path.open("wb") as raw:
+            with gzip.GzipFile(fileobj=raw, mode="wb") as compressed:
+                compressed.write(xml)
+        return path
+
+    def test_analyze_creates_excel_and_json_from_tsr_and_catalog(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tsr = self._make_tsr(root)
+            catalog = self._make_catalog(root)
+            outdir = root / "reports"
+            report = analyze(tsr, outdir, catalog_path=catalog)
+            json_report = outdir / "synthetic_tsr_analysis.json"
+            self.assertTrue(report.is_file())
+            self.assertTrue(json_report.is_file())
+            payload = json.loads(json_report.read_text(encoding="utf-8"))
+            self.assertEqual(payload["catalog"]["status"], "parsed")
+            self.assertEqual(payload["catalog"]["catalog_components"], 1)
+            self.assertEqual(payload["metadata"]["ServiceTag"], "SANITIZED")
+            workbook = load_workbook(report, read_only=True)
+            self.assertEqual(workbook.sheetnames, ["Server Summary", "Firmware Inventory", "Firmware Recommendations", "Parser Notes"])
+            workbook.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
