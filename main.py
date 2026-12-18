@@ -16,7 +16,8 @@ def analyze(tsr,outdir,catalog_path=None,refresh_catalog=False):
     with pd.ExcelWriter(report,engine="openpyxl") as writer:
         pd.DataFrame([{"Manufacturer":meta.get("Make",""),"Model":meta.get("Model",""),"Service Tag":meta.get("ServiceTag",""),"Operating System":meta.get("OSName",""),"iDRAC Firmware":meta.get("FirmwareVersion",""),"Collection Date":meta.get("CollectionDateTime",""),"Hostname":meta.get("HostName",""),"Firmware records parsed":len(rows)}]).to_excel(writer,sheet_name="Server Summary",index=False)
         pd.DataFrame(rows).to_excel(writer,sheet_name="Firmware Inventory",index=False)
-        if comparison:pd.DataFrame(comparison).to_excel(writer,sheet_name="Firmware Recommendations",index=False)
+        recommendation_columns=["Component","Installed Version","Family","Hardware Manufacturer","Hardware Model","Hardware Part Number","Potential Catalog Candidates","Catalog Version Candidate","Identity Assessment","Version Assessment","Status","Reason","Release Date","Download URL","Package","Criticality","Reboot Required","Package ID","Release ID"]
+        pd.DataFrame(comparison,columns=(list(dict.fromkeys([key for item in comparison for key in item])) if comparison else recommendation_columns)).to_excel(writer,sheet_name="Firmware Recommendations",index=False)
         pd.DataFrame({"Warnings":warnings or ["None"]}).to_excel(writer,sheet_name="Parser Notes",index=False)
         for ws in writer.book.worksheets:
             ws.freeze_panes="A2";ws.auto_filter.ref=ws.dimensions
