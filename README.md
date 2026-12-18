@@ -1,6 +1,6 @@
 # Dell Firmware Analyzer (DFA)
 
-Cross-platform, read-only Python application for extracting firmware inventory from Dell TSR ZIP collections.
+Cross-platform, read-only Python tool for parsing Dell TSR archives and comparing installed firmware inventory with Dell's public Lifecycle Controller catalog.
 
 ## Windows setup
 
@@ -13,9 +13,22 @@ pip install -r requirements.txt
 
 ## CLI
 
+Inventory only (no network access required):
 ```powershell
 python main.py "C:\Path\To\TSR.zip"
 ```
+
+Use a local Dell catalog:
+```powershell
+python main.py "C:\Path\To\TSR.zip" --catalog "C:\Path\To\Catalog.xml.gz"
+```
+
+Download/refresh Dell's catalog:
+```powershell
+python main.py "C:\Path\To\TSR.zip" --refresh-catalog
+```
+
+Reports are written to `reports\` by default. Use `-o` to change the output directory.
 
 ## Browser UI
 
@@ -23,20 +36,24 @@ python main.py "C:\Path\To\TSR.zip"
 python -m streamlit run app.py
 ```
 
-Open http://localhost:8501.
+Open `http://localhost:8501`. Upload a TSR ZIP and use the sidebar to download/refresh the catalog or select a local catalog path.
 
-## Current repository scope
+## Current capabilities
 
-- Reads the outer TSR ZIP and nested TSR ZIP.
-- Reads metadata.json and Redfish FirmwareInventory index.json records in redfishidracwalk.tar.gz.
-- Preserves inventory state labels such as Installed, Current, and Previous.
-- Exports Excel and JSON from the CLI; CSV from the browser UI.
-- Does not install or flash firmware.
+- Reads the outer TSR ZIP and nested TSR ZIP without extracting archive paths to disk.
+- Reads TSR metadata and Redfish FirmwareInventory records from the embedded tar.gz.
+- Preserves Installed, Current, and Previous inventory states.
+- Parses Dell Lifecycle Controller catalog SoftwareComponent records.
+- Filters catalog candidates by Dell supported-system model and broad component family.
+- Exports server summary, firmware inventory, catalog candidate assessment, warnings, and JSON/CSV reports.
+- Does not install, stage, or flash firmware.
 
-## Firmware catalog matching
+## Important compatibility limitation
 
-Catalog-based matching is intentionally not enabled in this repository baseline. A catalog package match is not proof of hardware compatibility. The next implementation step is exact component identification and evidence-based Dell supported-system/prerequisite validation. Ambiguous matches must remain Manual verification.
+Catalog matches are research leads, **not confirmed compatible updates**. The current matcher uses server-model and broad component-family matching; it does not yet prove exact adapter/controller identity, hardware revision, package applicability, prerequisites, minimum intermediate versions, or the correct update path. All candidate matches therefore remain **Manual verification**. A "Not found in catalog" result is not proof that no update exists.
+
+Before deployment, verify the exact component against Dell's package support details, release notes, prerequisites, and update instructions. Never use this tool as an automatic firmware deployment mechanism.
 
 ## Data protection
 
-TSR archives can contain Service Tags, hostnames, network configuration, and other sensitive infrastructure information. Do not commit TSR archives, catalog dumps, or generated reports. These paths are ignored by Git.
+TSR archives may contain Service Tags, hostnames, network configuration, and other sensitive infrastructure data. Do not commit TSR archives, catalog dumps, generated reports, or credentials. Local data/report/catalog paths are excluded by `.gitignore`.
