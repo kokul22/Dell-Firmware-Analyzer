@@ -74,9 +74,10 @@ def _url(base,path):
     return "https://"+base.strip("/")+"/"+path.lstrip("/") if not base.startswith("http") else base.rstrip("/")+"/"+path.lstrip("/")
 def _identity_match(component,model,part,manufacturer,candidate):
     text=" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category")).lower()
-    model=model.strip().lower();part=part.strip().lower();manufacturer=manufacturer.strip().lower()
+    model_display=model.strip()
+    model=model_display.lower();part=part.strip().lower();manufacturer=manufacturer.strip().lower()
     if part and len(part)>=5 and part in text:return "Exact part-number text match: "+part.upper()
-    if model and len(model)>=6 and model in text:return "Exact hardware-model text match: "+model.upper()
+    if model and len(model)>=6 and model in text:return "Exact hardware-model text match: "+model_display
     # Never infer identity from manufacturer or broad family alone.
     return "Not established"
 def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
