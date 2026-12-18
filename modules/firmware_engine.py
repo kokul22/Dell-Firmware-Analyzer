@@ -84,8 +84,14 @@ def _catalog_family(candidate):
 def _is_firmware_package(candidate):
     return str(candidate.get("component_type","")).strip().lower()=="firmware"
 def _date(s):
-    try:return datetime.fromisoformat(s.replace("Z","+00:00"))
-    except Exception:return datetime.min.replace(tzinfo=timezone.utc)
+    """Return a UTC-aware timestamp so mixed catalog date formats sort safely."""
+    try:
+        value=datetime.fromisoformat(str(s or "").strip().replace("Z","+00:00"))
+        if value.tzinfo is None:
+            value=value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    except (TypeError,ValueError,OverflowError):
+        return datetime.min.replace(tzinfo=timezone.utc)
 def _ver(s):
     """Parse strictly numeric firmware versions, including Dell numeric hyphen suffixes."""
     value=str(s or "").strip().lstrip("vV")
