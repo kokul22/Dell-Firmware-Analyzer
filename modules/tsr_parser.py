@@ -3,6 +3,7 @@ import io,json,tarfile,zipfile
 from pathlib import Path
 from typing import Any
 MAX_MEMBER_SIZE=512*1024*1024
+MAX_ZIP_ENTRIES=100_000
 MAX_REDFISH_ARCHIVE_SIZE=512*1024*1024
 MAX_JSON_SIZE=3_000_000
 MAX_TAR_MEMBERS=100_000
@@ -21,19 +22,25 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
     warnings=[];metadata={};firmware=[]
     try:
         with zipfile.ZipFile(path) as outer:
-            names=[n for n in outer.namelist() if n.lower().endswith(".zip")]
+            outer_entries=outer.infolist()
+            if len(outer_entries)>MAX_ZIP_ENTRIES:
+                raise ValueError(f"Outer TSR ZIP contains too many entries (limit {MAX_ZIP_ENTRIES}).")
+            names=[x.filename for x in outer_entries if x.filename.lower().endswith(".zip")]
             if not names:raise ValueError("No nested TSR ZIP archive found.")
             info=outer.getinfo(names[0])
             if info.file_size>MAX_MEMBER_SIZE:raise ValueError("Nested TSR ZIP exceeds size limit.")
             inner_bytes=outer.read(names[0])
         with zipfile.ZipFile(io.BytesIO(inner_bytes)) as inner:
-            names=[n for n in inner.namelist() if n.lower().endswith("tsr/metadata.json")]
+            inner_entries=inner.infolist()
+            if len(inner_entries)>MAX_ZIP_ENTRIES:
+                raise ValueError(f"Nested TSR ZIP contains too many entries (limit {MAX_ZIP_ENTRIES}).")
+            names=[x.filename for x in inner_entries if x.filename.lower().endswith("tsr/metadata.json")]
             if names:
                 if inner.getinfo(names[0]).file_size>MAX_JSON_SIZE:
                     raise ValueError("TSR metadata JSON exceeds the 3 MB size limit.")
                 metadata=_json(inner.read(names[0])) or {}
             else:warnings.append("metadata.json was not found.")
-            names=[n for n in inner.namelist() if n.lower().endswith("redfishidracwalk.tar.gz")]
+            names=[x.filename for x in inner_entries if x.filename.lower().endswith("redfishidracwalk.tar.gz")]
             if not names:warnings.append("Redfish inventory archive was not found.")
             else:
                 archive_info=inner.getinfo(names[0])
