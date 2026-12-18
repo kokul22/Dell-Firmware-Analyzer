@@ -4,6 +4,21 @@ from pathlib import Path
 import pandas as pd
 from modules.tsr_parser import parse_tsr
 from modules.firmware_engine import compare_firmware,download_catalog,parse_catalog,save_catalog_metadata
+
+def _safe_spreadsheet_value(value):
+    """Neutralize formula prefixes in untrusted TSR/catalog text."""
+    import re
+    if isinstance(value, str) and re.match(r"^[\\s\\x00-\\x1f]*[=+@-]", value):
+        return "'" + value
+    return value
+
+
+def _safe_dataframe(frame):
+    """Return a copy safe for CSV/Excel consumers."""
+    return frame.map(_safe_spreadsheet_value)
+
+
+
 def analyze(tsr,outdir,catalog_path=None,refresh_catalog=False):
     meta,rows,warnings=parse_tsr(tsr);outdir.mkdir(parents=True,exist_ok=True);base=tsr.stem;comparison=[];catalog_info={"status":"not run"}
     if catalog_path or refresh_catalog:
@@ -14,11 +29,11 @@ def analyze(tsr,outdir,catalog_path=None,refresh_catalog=False):
         except Exception as exc:warnings.append(f"Catalog processing failed: {exc}");catalog_info={"status":"failed","error":str(exc)}
     report=outdir/f"{base}_firmware_compliance.xlsx"
     with pd.ExcelWriter(report,engine="openpyxl") as writer:
-        pd.DataFrame([{"Manufacturer":meta.get("Make",""),"Model":meta.get("Model",""),"Service Tag":meta.get("ServiceTag",""),"Operating System":meta.get("OSName",""),"iDRAC Firmware":meta.get("FirmwareVersion",""),"Collection Date":meta.get("CollectionDateTime",""),"Hostname":meta.get("HostName",""),"Firmware records parsed":len(rows)}]).to_excel(writer,sheet_name="Server Summary",index=False)
-        pd.DataFrame(rows).to_excel(writer,sheet_name="Firmware Inventory",index=False)
+        _safe_dataframe(pd.DataFrame([{"Manufacturer":meta.get("Make",""),"Model":meta.get("Model",""),"Service Tag":meta.get("ServiceTag",""),"Operating System":meta.get("OSName",""),"iDRAC Firmware":meta.get("FirmwareVersion",""),"Collection Date":meta.get("CollectionDateTime",""),"Hostname":meta.get("HostName",""),"Firmware records parsed":len(rows)}])).to_excel(writer,sheet_name="Server Summary",index=False)
+        _safe_dataframe(pd.DataFrame(rows)).to_excel(writer,sheet_name="Firmware Inventory",index=False)
         recommendation_columns=["Component","Installed Version","Family","Hardware Manufacturer","Hardware Model","Hardware Part Number","Potential Catalog Candidates","Catalog Version Candidate","Identity Assessment","Version Assessment","Status","Reason","Release Date","Download URL","Package","Criticality","Reboot Required","Package ID","Release ID"]
-        pd.DataFrame(comparison,columns=(list(dict.fromkeys([key for item in comparison for key in item])) if comparison else recommendation_columns)).to_excel(writer,sheet_name="Firmware Recommendations",index=False)
-        pd.DataFrame({"Warnings":warnings or ["None"]}).to_excel(writer,sheet_name="Parser Notes",index=False)
+        _safe_dataframe(pd.DataFrame(comparison,columns=(list(dict.fromkeys([key for item in comparison for key in item])) if comparison else recommendation_columns))).to_excel(writer,sheet_name="Firmware Recommendations",index=False)
+        _safe_dataframe(pd.DataFrame({"Warnings":warnings or ["None"]})).to_excel(writer,sheet_name="Parser Notes",index=False)
         for ws in writer.book.worksheets:
             ws.freeze_panes="A2";ws.auto_filter.ref=ws.dimensions
             for col in ws.columns:ws.column_dimensions[col[0].column_letter].width=min(max(max(len(str(c.value or "")) for c in col)+2,12),65)
