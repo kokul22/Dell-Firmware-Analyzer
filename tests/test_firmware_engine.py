@@ -25,6 +25,10 @@ class FirmwareMatchingTests(unittest.TestCase):
         self.assertIsNone(_ver("DZ04"))
         self.assertIsNone(_ver("SBSA"))
 
+    def test_numeric_versions_ignore_trailing_zero_components(self):
+        self.assertEqual(_ver("1.2"), _ver("1.2.0"))
+        self.assertEqual(_ver("8.14.0.0.18-14"), (8, 14, 0, 0, 18, 14))
+
     def test_equal_drive_version_is_already_current_without_download(self):
         row={"Inventory State":"Installed","Component":"Drive Firmware Inventory","Version":"SBSA",
              "Hardware Identity":json.dumps([{"Manufacturer":"SEAGATE","Model":"BL2400MM0159","PartNumber":"TH-01D0F5-SGT00-64H-008R-A03"}])}
