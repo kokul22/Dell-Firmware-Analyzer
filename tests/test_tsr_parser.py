@@ -87,6 +87,14 @@ class TSRParserTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "compressed-size limit"):
                     parse_tsr(path)
 
+    def test_metadata_json_size_limit_is_enforced(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.zip"
+            path.write_bytes(self._make_tsr())
+            with patch("modules.tsr_parser.MAX_JSON_SIZE", 10):
+                with self.assertRaisesRegex(ValueError, "metadata JSON exceeds"):
+                    parse_tsr(path)
+
     def test_invalid_outer_zip_has_clear_error(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "bad.zip"
