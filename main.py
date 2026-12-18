@@ -1,58 +1,35 @@
 from __future__ import annotations
-import argparse, json, sys
+import argparse,json,sys
 from pathlib import Path
 import pandas as pd
 from modules.tsr_parser import parse_tsr
-
-def analyze(tsr: Path, outdir: Path) -> Path:
-    metadata, rows, warnings = parse_tsr(tsr)
-    outdir.mkdir(parents=True, exist_ok=True)
-    base = tsr.stem
-    report = outdir / f"{base}_firmware_inventory.xlsx"
-    summary = pd.DataFrame([{
-        "Manufacturer": metadata.get("Make", ""),
-        "Model": metadata.get("Model", ""),
-        "Service Tag": metadata.get("ServiceTag", ""),
-        "Operating System": metadata.get("OSName", ""),
-        "iDRAC Firmware": metadata.get("FirmwareVersion", ""),
-        "Collection Date": metadata.get("CollectionDateTime", ""),
-        "Hostname": metadata.get("HostName", ""),
-        "System Generation": metadata.get("System Generation", ""),
-        "Firmware records parsed": len(rows),
-    }])
-    with pd.ExcelWriter(report, engine="openpyxl") as writer:
-        summary.to_excel(writer, sheet_name="Server Summary", index=False)
-        pd.DataFrame(rows).to_excel(writer, sheet_name="Firmware Inventory", index=False)
-        pd.DataFrame({"Warnings": warnings or ["None"]}).to_excel(writer, sheet_name="Parser Notes", index=False)
-        for sheet in writer.book.worksheets:
-            sheet.freeze_panes = "A2"
-            sheet.auto_filter.ref = sheet.dimensions
-            for col in sheet.columns:
-                width = min(max(max(len(str(c.value or "")) for c in col) + 2, 12), 65)
-                sheet.column_dimensions[col[0].column_letter].width = width
-    (outdir / f"{base}_analysis.json").write_text(
-        json.dumps({"metadata": metadata, "firmware_inventory": rows, "warnings": warnings}, indent=2),
-        encoding="utf-8")
-    print(f"Server: {metadata.get('Model', 'Unknown')} | Service Tag: {metadata.get('ServiceTag', 'Unknown')}")
-    print(f"Firmware inventory records: {len(rows)}")
-    print(f"Report: {report}")
-    for warning in warnings:
-        print(f"WARNING: {warning}")
+from modules.firmware_engine import compare_firmware,download_catalog,parse_catalog,save_catalog_metadata
+def analyze(tsr,outdir,catalog_path=None,refresh_catalog=False):
+    meta,rows,warnings=parse_tsr(tsr);outdir.mkdir(parents=True,exist_ok=True);base=tsr.stem;comparison=[];catalog_info={"status":"not run"}
+    if catalog_path or refresh_catalog:
+        try:
+            if refresh_catalog or not catalog_path:catalog_path=download_catalog(force=refresh_catalog)
+            manifest,items=parse_catalog(catalog_path);save_catalog_metadata(catalog_path,manifest,len(items));comparison=compare_firmware(str(meta.get("Model","")),rows,manifest,items)
+            catalog_info={"status":"parsed","catalog_file":str(catalog_path),"catalog_version":manifest.get("version",""),"catalog_components":len(items)}
+        except Exception as exc:warnings.append(f"Catalog processing failed: {exc}");catalog_info={"status":"failed","error":str(exc)}
+    report=outdir/f"{base}_firmware_compliance.xlsx"
+    with pd.ExcelWriter(report,engine="openpyxl") as writer:
+        pd.DataFrame([{"Manufacturer":meta.get("Make",""),"Model":meta.get("Model",""),"Service Tag":meta.get("ServiceTag",""),"Operating System":meta.get("OSName",""),"iDRAC Firmware":meta.get("FirmwareVersion",""),"Collection Date":meta.get("CollectionDateTime",""),"Hostname":meta.get("HostName",""),"Firmware records parsed":len(rows)}]).to_excel(writer,sheet_name="Server Summary",index=False)
+        pd.DataFrame(rows).to_excel(writer,sheet_name="Firmware Inventory",index=False)
+        if comparison:pd.DataFrame(comparison).to_excel(writer,sheet_name="Firmware Recommendations",index=False)
+        pd.DataFrame({"Warnings":warnings or ["None"]}).to_excel(writer,sheet_name="Parser Notes",index=False)
+        for ws in writer.book.worksheets:
+            ws.freeze_panes="A2";ws.auto_filter.ref=ws.dimensions
+            for col in ws.columns:ws.column_dimensions[col[0].column_letter].width=min(max(max(len(str(c.value or "")) for c in col)+2,12),65)
+    (outdir/f"{base}_analysis.json").write_text(json.dumps({"metadata":meta,"firmware_inventory":rows,"firmware_recommendations":comparison,"catalog":catalog_info,"warnings":warnings},indent=2),encoding="utf-8")
+    print(f"Server: {meta.get('Model','Unknown')} | Service Tag: {meta.get('ServiceTag','Unknown')}");print(f"Firmware inventory records: {len(rows)}");print(f"Catalog status: {catalog_info.get('status')} | Recommendation rows: {len(comparison)}");print(f"Report: {report}")
+    for w in warnings:print(f"WARNING: {w}")
     return report
-
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Dell Firmware Analyzer - read-only TSR inventory")
-    parser.add_argument("tsr", type=Path, help="Path to Dell TSR ZIP")
-    parser.add_argument("-o", "--output", type=Path, default=Path("reports"))
-    args = parser.parse_args()
-    if not args.tsr.is_file():
-        parser.error(f"TSR file not found: {args.tsr}")
-    try:
-        analyze(args.tsr, args.output)
-    except Exception as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
+def main():
+    p=argparse.ArgumentParser(description="Dell Firmware Analyzer - read-only TSR and Dell catalog analysis");p.add_argument("tsr",type=Path);p.add_argument("-o","--output",type=Path,default=Path("reports"));p.add_argument("--catalog",type=Path,help="Use a local Dell Catalog.xml or .gz");p.add_argument("--refresh-catalog",action="store_true",help="Download latest Dell Lifecycle Controller catalog");a=p.parse_args()
+    if not a.tsr.is_file():p.error(f"TSR not found: {a.tsr}")
+    if a.catalog and not a.catalog.is_file():p.error(f"Catalog not found: {a.catalog}")
+    try:analyze(a.tsr,a.output,a.catalog,a.refresh_catalog)
+    except Exception as e:print(f"ERROR: {e}",file=sys.stderr);return 1
     return 0
-
-if __name__ == "__main__":
-    raise SystemExit(main())
+if __name__=="__main__":raise SystemExit(main())

@@ -3,27 +3,33 @@ import tempfile
 import pandas as pd
 import streamlit as st
 from modules.tsr_parser import parse_tsr
-
-st.set_page_config(page_title="Dell Firmware Analyzer", page_icon="🖥️", layout="wide")
+from modules.firmware_engine import download_catalog,parse_catalog,compare_firmware
+st.set_page_config(page_title="Dell Firmware Analyzer",page_icon="🖥️",layout="wide")
 st.title("Dell Firmware Analyzer")
-st.caption("Read-only Dell TSR inventory analysis. Firmware recommendations are not yet enabled in this repository build.")
-uploaded = st.file_uploader("Upload a Dell TSR ZIP", type=["zip"])
-if uploaded:
+st.caption("Dell TSR inventory and Lifecycle Controller catalog comparison • Read-only; no firmware flashing")
+with st.sidebar:
+    st.subheader("Dell firmware catalog");refresh=st.button("Download / refresh catalog",use_container_width=True);local_catalog=st.text_input("Optional local catalog path",value="")
+    st.caption("Catalog download requires internet access. Candidate matches are not installation approvals.")
+if refresh:
+    with st.spinner("Downloading Dell catalog..."):
+        try:st.success(f"Catalog ready: {download_catalog(force=True)}")
+        except Exception as e:st.error(f"Catalog download failed: {e}")
+upload=st.file_uploader("Upload Dell TSR ZIP",type=["zip"])
+if upload:
     with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / uploaded.name
-        path.write_bytes(uploaded.getvalue())
+        path=Path(tmp)/"upload.zip";path.write_bytes(upload.getvalue())
         try:
-            metadata, rows, warnings = parse_tsr(path)
-            a, b, c = st.columns(3)
-            a.metric("Server model", metadata.get("Model") or "Unknown")
-            b.metric("Service Tag", metadata.get("ServiceTag") or "Unknown")
-            c.metric("Firmware records", len(rows))
-            st.subheader("Server metadata")
-            st.json(metadata)
-            st.subheader("Firmware inventory")
-            st.dataframe(pd.DataFrame(rows), use_container_width=True)
-            st.download_button("Download inventory CSV", pd.DataFrame(rows).to_csv(index=False), file_name=f"{path.stem}_inventory.csv", mime="text/csv")
-            if warnings:
-                st.warning("\n".join(warnings))
-        except Exception as exc:
-            st.error(f"Unable to analyse TSR: {exc}")
+            meta,rows,warnings=parse_tsr(path);a,b,c=st.columns(3);a.metric("Server model",meta.get("Model") or "Unknown");b.metric("Service Tag",meta.get("ServiceTag") or "Unknown");c.metric("Firmware records",len(rows))
+            st.subheader("Server details");st.json({k:v for k,v in meta.items() if v});st.subheader("Firmware inventory");df=pd.DataFrame(rows);st.dataframe(df,use_container_width=True,hide_index=True)
+            cp=Path(local_catalog) if local_catalog.strip() else Path("catalogs/Dell_Lifecycle_Catalog.xml.gz")
+            if cp.is_file():
+                try:
+                    manifest,items=parse_catalog(cp);rdf=pd.DataFrame(compare_firmware(str(meta.get("Model","")),rows,manifest,items));st.subheader("Catalog candidate assessment")
+                    st.warning("All matches remain Manual verification. Model + component-family matching does not establish exact device compatibility. Verify Dell package applicability, prerequisites, release notes and update path before deployment.")
+                    st.dataframe(rdf,use_container_width=True,hide_index=True);st.download_button("Download recommendations CSV",rdf.to_csv(index=False).encode("utf-8-sig"),file_name=f"{meta.get('ServiceTag','server')}_recommendations.csv",mime="text/csv")
+                except Exception as e:st.error(f"Catalog comparison failed: {e}")
+            else:st.info("No local catalog found. Use Download / refresh catalog or enter a local catalog path.")
+            for w in warnings:st.warning(w)
+            st.download_button("Download inventory CSV",df.to_csv(index=False).encode("utf-8-sig"),file_name=f"{meta.get('ServiceTag','server')}_inventory.csv",mime="text/csv")
+        except Exception as e:st.error(f"TSR analysis failed: {e}")
+else:st.info("Upload a TSR ZIP to begin. This tool never flashes firmware.")
