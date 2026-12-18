@@ -44,7 +44,16 @@ def main():
     p=argparse.ArgumentParser(description="Dell Firmware Analyzer - read-only TSR and Dell catalog analysis");p.add_argument("tsr",type=Path);p.add_argument("-o","--output",type=Path,default=Path("reports"));p.add_argument("--catalog",type=Path,help="Use a local Dell Catalog.xml or .gz");p.add_argument("--refresh-catalog",action="store_true",help="Download latest Dell Lifecycle Controller catalog");a=p.parse_args()
     if not a.tsr.is_file():p.error(f"TSR not found: {a.tsr}")
     if a.catalog and not a.catalog.is_file():p.error(f"Catalog not found: {a.catalog}")
-    try:analyze(a.tsr,a.output,a.catalog,a.refresh_catalog)
-    except Exception as e:print(f"ERROR: {e}",file=sys.stderr);return 1
+    try:
+        report=analyze(a.tsr,a.output,a.catalog,a.refresh_catalog)
+        if a.catalog or a.refresh_catalog:
+            analysis_path=report.with_name(f"{a.tsr.stem}_analysis.json")
+            payload=json.loads(analysis_path.read_text(encoding="utf-8"))
+            if payload.get("catalog",{}).get("status")!="parsed":
+                print("ERROR: TSR report was created, but catalog processing failed.",file=sys.stderr)
+                return 2
+    except Exception as e:
+        print(f"ERROR: {e}",file=sys.stderr)
+        return 1
     return 0
 if __name__=="__main__":raise SystemExit(main())
