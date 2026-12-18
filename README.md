@@ -21,6 +21,14 @@ python main.py "C:\Path\To\TSR.zip" --catalog "C:\Path\To\Catalog.xml.gz"
 python main.py "C:\Path\To\TSR.zip" --refresh-catalog
 ```
 
+## CLI exit codes
+
+- `0`: TSR analysis completed; if a catalog was requested, it was parsed successfully.
+- `1`: TSR parsing or report generation failed.
+- `2`: The TSR inventory report was generated, but the requested catalog could not be processed. Check the warning in the console and the `catalog` section of the JSON report.
+
+A catalog failure does not discard the TSR inventory report. The Windows `run_cli.bat` launcher preserves the Python exit code so it can be detected by scripts and scheduled tasks.
+
 ## Browser UI
 ```powershell
 python -m streamlit run app.py
