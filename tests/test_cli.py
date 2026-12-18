@@ -75,6 +75,26 @@ class CLIPipelineTests(unittest.TestCase):
             self.assertIn("Component", [cell.value for cell in next(sheet.iter_rows())])
             workbook.close()
 
+    def test_cli_returns_nonzero_when_catalog_processing_fails_but_keeps_report(self):
+        from unittest.mock import patch
+        import sys
+        from main import main
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            tsr = self._make_tsr(root)
+            catalog = root / "invalid-catalog.xml"
+            catalog.write_text("<Catalog", encoding="utf-8")
+            output = root / "reports"
+            with patch.object(sys, "argv", [
+                "main.py", str(tsr), "--catalog", str(catalog),
+                "--output", str(output)
+            ]):
+                self.assertEqual(main(), 2)
+            self.assertTrue((output / "synthetic_tsr_firmware_compliance.xlsx").is_file())
+            payload = json.loads((output / "synthetic_tsr_analysis.json").read_text(encoding="utf-8"))
+            self.assertEqual(payload["catalog"]["status"], "failed")
+
     def test_analyze_creates_excel_and_json_from_tsr_and_catalog(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
