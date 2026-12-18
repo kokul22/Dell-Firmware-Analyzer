@@ -28,7 +28,10 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
             inner_bytes=outer.read(names[0])
         with zipfile.ZipFile(io.BytesIO(inner_bytes)) as inner:
             names=[n for n in inner.namelist() if n.lower().endswith("tsr/metadata.json")]
-            if names:metadata=_json(inner.read(names[0])) or {}
+            if names:
+                if inner.getinfo(names[0]).file_size>MAX_JSON_SIZE:
+                    raise ValueError("TSR metadata JSON exceeds the 3 MB size limit.")
+                metadata=_json(inner.read(names[0])) or {}
             else:warnings.append("metadata.json was not found.")
             names=[n for n in inner.namelist() if n.lower().endswith("redfishidracwalk.tar.gz")]
             if not names:warnings.append("Redfish inventory archive was not found.")
