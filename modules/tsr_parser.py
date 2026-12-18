@@ -3,6 +3,7 @@ import io,json,tarfile,zipfile
 from pathlib import Path
 from typing import Any
 MAX_MEMBER_SIZE=512*1024*1024
+MAX_REDFISH_ARCHIVE_SIZE=512*1024*1024
 MAX_JSON_SIZE=3_000_000
 MAX_TAR_MEMBERS=100_000
 MAX_TAR_TOTAL_SIZE=1024*1024*1024
@@ -33,7 +34,7 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
             if not names:warnings.append("Redfish inventory archive was not found.")
             else:
                 archive_info=inner.getinfo(names[0])
-                if archive_info.file_size>MAX_MEMBER_SIZE:
+                if archive_info.file_size>MAX_REDFISH_ARCHIVE_SIZE:
                     raise ValueError("Redfish inventory archive exceeds the 512 MB compressed-size limit.")
                 with tarfile.open(fileobj=io.BytesIO(inner.read(names[0])),mode="r|gz") as tf:
                     parsed={}
