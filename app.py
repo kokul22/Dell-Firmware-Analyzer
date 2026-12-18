@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 import tempfile
 import pandas as pd
 import streamlit as st
@@ -30,6 +31,8 @@ if upload:
                 except Exception as e:st.error(f"Catalog comparison failed: {e}")
             else:st.info("No local catalog found. Use Download / refresh catalog or enter a local catalog path.")
             for w in warnings:st.warning(w)
-            st.download_button("Download inventory CSV",df.to_csv(index=False).encode("utf-8-sig"),file_name=f"{meta.get('ServiceTag','server')}_inventory.csv",mime="text/csv")
+            st.download_button("Download inventory CSV",df.to_csv(index=False).encode("utf-8-sig"),file_name="dell_firmware_inventory.csv",mime="text/csv")
+            analysis_payload={"metadata":meta,"firmware_inventory":rows,"firmware_recommendations":rdf.to_dict(orient="records") if "rdf" in locals() else [],"warnings":warnings}
+            st.download_button("Download analysis JSON",json.dumps(analysis_payload,indent=2,ensure_ascii=False).encode("utf-8"),file_name="dell_firmware_analysis.json",mime="application/json")
         except Exception as e:st.error(f"TSR analysis failed: {e}")
 else:st.info("Upload a TSR ZIP to begin. This tool never flashes firmware.")
