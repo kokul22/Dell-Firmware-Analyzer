@@ -25,11 +25,24 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
             outer_entries=outer.infolist()
             if len(outer_entries)>MAX_ZIP_ENTRIES:
                 raise ValueError(f"Outer TSR ZIP contains too many entries (limit {MAX_ZIP_ENTRIES}).")
-            names=[x.filename for x in outer_entries if x.filename.lower().endswith(".zip")]
-            if not names:raise ValueError("No nested TSR ZIP archive found.")
-            info=outer.getinfo(names[0])
-            if info.file_size>MAX_MEMBER_SIZE:raise ValueError("Nested TSR ZIP exceeds size limit.")
-            inner_bytes=outer.read(names[0])
+            candidates=[x for x in outer_entries if x.filename.lower().endswith(".zip")]
+            if not candidates:raise ValueError("No nested TSR ZIP archive found.")
+            inner_bytes=None
+            for candidate in candidates:
+                if candidate.file_size>MAX_MEMBER_SIZE:
+                    warnings.append(f"Skipped nested archive {Path(candidate.filename).name}: exceeds size limit.")
+                    continue
+                try:
+                    payload=outer.read(candidate)
+                    with zipfile.ZipFile(io.BytesIO(payload)) as probe:
+                        probe_names=[x.filename.lower() for x in probe.infolist()]
+                        if any(n.endswith("tsr/metadata.json") for n in probe_names) or any(n.endswith("redfishidracwalk.tar.gz") for n in probe_names):
+                            inner_bytes=payload
+                            break
+                except (zipfile.BadZipFile, OSError):
+                    continue
+            if inner_bytes is None:
+                raise ValueError("No valid nested TSR archive containing metadata.json or Redfish inventory was found.")
         with zipfile.ZipFile(io.BytesIO(inner_bytes)) as inner:
             inner_entries=inner.infolist()
             if len(inner_entries)>MAX_ZIP_ENTRIES:
