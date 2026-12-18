@@ -7,8 +7,7 @@ from modules.firmware_engine import compare_firmware,download_catalog,parse_cata
 
 def _safe_spreadsheet_value(value):
     """Neutralize formula prefixes in untrusted TSR/catalog text."""
-    import re
-    if isinstance(value, str) and re.match(r"^[\\s\\x00-\\x1f]*[=+@-]", value):
+    if isinstance(value, str) and value.lstrip()[:1] in "=+@-":
         return "'" + value
     return value
 
