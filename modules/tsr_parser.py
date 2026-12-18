@@ -4,6 +4,8 @@ from pathlib import Path
 from typing import Any
 MAX_MEMBER_SIZE=512*1024*1024
 MAX_JSON_SIZE=3_000_000
+MAX_TAR_MEMBERS=100_000
+MAX_TAR_TOTAL_SIZE=1024*1024*1024
 def _json(data):
     try:
         v=json.loads(data.decode("utf-8-sig",errors="replace"));return v if isinstance(v,dict) else None
@@ -32,7 +34,13 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
             else:
                 with tarfile.open(fileobj=io.BytesIO(inner.read(names[0])),mode="r:gz") as tf:
                     parsed={}
-                    for m in tf.getmembers():
+                    members=tf.getmembers()
+                    if len(members)>MAX_TAR_MEMBERS:
+                        raise ValueError(f"Redfish archive contains too many members ({len(members)}).")
+                    declared_total=sum(m.size for m in members if m.isfile())
+                    if declared_total>MAX_TAR_TOTAL_SIZE:
+                        raise ValueError("Redfish archive exceeds the 1 GB declared uncompressed-size limit.")
+                    for m in members:
                         if not m.isfile() or not m.name.lower().endswith("/index.json") or m.size>MAX_JSON_SIZE:continue
                         f=tf.extractfile(m)
                         if f is None:continue
