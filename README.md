@@ -28,7 +28,7 @@ python -m streamlit run app.py
 Open http://localhost:8501.
 
 ## Matching safety model
-DFA resolves Redfish RelatedItem links to hardware inventory where available, including Dell OEM NIC FQDD records. It extracts manufacturer, model, part number, and related-resource identity. Catalog candidates are filtered by supported server model and component family, then require an exact hardware model or part-number text match before a package URL/version is surfaced as a candidate.
+DFA resolves Redfish RelatedItem links to hardware inventory where available, including Dell OEM NIC FQDD records. It extracts manufacturer, model, part number, and related-resource identity. Catalog candidates are filtered by supported server model and component family. Device-level components require an exact hardware-model or part-number text match; platform-level BIOS and iDRAC packages instead require explicit catalog applicability to the server model and the correct firmware family.
 
 A text match is still **not** proof of compatibility. Every result remains **Manual verification** until package applicability, exact device/revision, prerequisites, intermediate versions, release notes, and deployment path have been checked. Broad family-only candidates are counted but deliberately not presented as recommended packages. "Not found" is not proof no update exists. The tool never stages, installs, or flashes firmware.
 
