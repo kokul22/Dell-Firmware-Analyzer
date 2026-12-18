@@ -76,7 +76,7 @@ def _identity_match(component,model,part,manufacturer,candidate):
     text=" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category")).lower()
     model=model.strip().lower();part=part.strip().lower();manufacturer=manufacturer.strip().lower()
     if part and len(part)>=5 and part in text:return "Exact part-number text match: "+part.upper()
-    if model and len(model)>=6 and model in text:return "Exact hardware-model text match: "+model
+    if model and len(model)>=6 and model in text:return "Exact hardware-model text match: "+model.upper()
     # Never infer identity from manufacturer or broad family alone.
     return "Not established"
 def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
@@ -132,7 +132,12 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         exact.sort(key=candidate_order,reverse=True)
         best,proof=exact[0]
         iv,cv=_ver(installed),_ver(str(best.get("vendor_version","")))
-        if iv is not None and cv is not None and cv==iv:
+        if installed and installed.casefold()==str(best.get("vendor_version","")).strip().casefold():
+            va="Installed version exactly matches catalog version text"
+            status="Already Current"
+            reason="Installed firmware version text exactly matches the exact-identity catalog package. No update link is presented."
+            download_url=""
+        elif iv is not None and cv is not None and cv==iv:
             va="Installed version matches catalog version"
             status="Already Current"
             reason="Installed firmware version matches the exact-identity catalog package. No update link is presented."
