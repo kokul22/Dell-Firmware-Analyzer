@@ -11,7 +11,7 @@ from modules.tsr_parser import parse_tsr
 
 
 class TSRParserTests(unittest.TestCase):
-    def _make_tsr(self, include_firmware=True):
+    def _make_tsr(self, include_firmware=True, prepend_unrelated_zip=False):
         redfish = io.BytesIO()
         with tarfile.open(fileobj=redfish, mode="w:gz") as tf:
             objects = {
@@ -39,6 +39,11 @@ class TSRParserTests(unittest.TestCase):
             z.writestr("tsr/hardware/sysinfo/inventory/redfishidracwalk.tar.gz", redfish.getvalue())
         outer = io.BytesIO()
         with zipfile.ZipFile(outer, "w", zipfile.ZIP_DEFLATED) as z:
+            if prepend_unrelated_zip:
+                unrelated = io.BytesIO()
+                with zipfile.ZipFile(unrelated, "w", zipfile.ZIP_DEFLATED) as junk:
+                    junk.writestr("readme.txt", "not a TSR archive")
+                z.writestr("unrelated.zip", unrelated.getvalue())
             z.writestr("sample_tsr.zip", inner.getvalue())
         return outer.getvalue()
 
@@ -52,6 +57,16 @@ class TSRParserTests(unittest.TestCase):
         self.assertEqual(rows[0]["Inventory State"], "Installed")
         self.assertEqual(rows[0]["Hardware Model"], "PERC H965i Front")
         self.assertEqual(rows[0]["Version"], "8.14.0.0.18-14")
+        self.assertEqual(warnings, [])
+
+
+    def test_skips_unrelated_nested_zip_and_finds_tsr_archive(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.zip"
+            path.write_bytes(self._make_tsr(prepend_unrelated_zip=True))
+            metadata, rows, warnings = parse_tsr(path)
+        self.assertEqual(metadata["Model"], "PowerEdge R570")
+        self.assertEqual(len(rows), 1)
         self.assertEqual(warnings, [])
 
     def test_missing_firmware_inventory_returns_warning(self):
