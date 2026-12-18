@@ -1,7 +1,7 @@
 import unittest
 from pathlib import Path
 from streamlit.testing.v1 import AppTest
-from app import _safe_dataframe
+from main import _safe_dataframe
 import pandas as pd
 
 
