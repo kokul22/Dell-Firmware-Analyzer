@@ -56,7 +56,7 @@ def _model_supported(item,model):
     target=re.sub(r"\s+"," ",model.lower().strip())
     aliases=[target]+re.findall(r"\b(?:r|t|mx|xe)\d{3,4}[a-z0-9-]*\b",target)
     return any(re.search(r"(?<![a-z0-9])"+re.escape(a)+r"(?![a-z0-9])",re.sub(r"\s+"," ",s.lower())) for s in item.get("supported_systems",[]) for a in aliases if a)
-FAMILIES={"BIOS":(r"\\bbios\\b",),"iDRAC":(r"\\bidrac\\b","remote access controller",r"\\bbmc\\b","lifecycle controller"),"PERC/RAID":(r"\\bperc\\b",r"\\braid\\b","raid controller"),"NIC/Network":(r"\\bnic\\b","network adapter","ethernet","network controller"),"Backplane":("backplane","expander"),"CPLD/FPGA":(r"\\bcpld\\b",r"\\bfpga\\b"),"Drive":(r"\\bdrive\\b","hard drive","solid state",r"\\bssd\\b",r"\\bhdd\\b"),"TPM":(r"\\btpm\\b",)}
+FAMILIES={"BIOS":(r"\bbios\b",),"iDRAC":(r"\bidrac\b","remote access controller",r"\bbmc\b","lifecycle controller"),"PERC/RAID":(r"\bperc\b",r"\braid\b","raid controller"),"NIC/Network":(r"\bnic\b","network adapter","ethernet","network controller"),"Backplane":("backplane","expander"),"CPLD/FPGA":(r"\bcpld\b",r"\bfpga\b"),"Drive":(r"\bdrive\b","hard drive","solid state",r"\bssd\b",r"\bhdd\b"),"TPM":(r"\btpm\b",)}
 def _family(text):
     for fam,pats in FAMILIES.items():
         if any(re.search(p,text,re.I) for p in pats):return fam
@@ -68,17 +68,17 @@ def _catalog_family(candidate):
     category=str(candidate.get("category","")).strip().lower()
     component_type=str(candidate.get("component_type","")).strip().lower()
     n=name.lower()
-    if re.search(r"\\b(idrac service module|ism)\\b",n): return None
+    if re.search(r"\b(idrac service module|ism)\b",n): return None
     if "drivers for os deployment" in category or "driver pack" in n: return None
     if "diagnostic" in category or "diagnostic" in n: return None
-    if "trusted platform module" in n or re.search(r"\\btpm\\b",category): return "TPM"
-    if category=="bios" or component_type=="bios" or re.match(r"^dell server poweredge bios\\b",n): return "BIOS"
-    if "idrac with lifecycle controller" in category or re.match(r"^idrac(?:\\s|$)",n) or "remote access controller firmware" in n: return "iDRAC"
-    if re.search(r"\\bperc\\b|\\braid controller\\b",n) or "raid controller" in category: return "PERC/RAID"
-    if re.search(r"\\b(backplane|expander)\\b",n) or "backplane" in category: return "Backplane"
-    if re.search(r"\\b(cpld|fpga)\\b",n): return "CPLD/FPGA"
-    if re.search(r"\\b(network adapter|ethernet controller|nic firmware)\\b",n) or "network" in category: return "NIC/Network"
-    if any(x in category for x in ("sas drive","sata drive","hard drive","solid state drive")) or re.search(r"\\b(drive|ssd|hdd)\\b",n): return "Drive"
+    if "trusted platform module" in n or re.search(r"\btpm\b",category): return "TPM"
+    if category=="bios" or component_type=="bios" or re.match(r"^dell server poweredge bios\b",n): return "BIOS"
+    if "idrac with lifecycle controller" in category or re.match(r"^idrac(?:\s|$)",n) or "remote access controller firmware" in n: return "iDRAC"
+    if re.search(r"\bperc\b|\braid controller\b",n) or "raid controller" in category: return "PERC/RAID"
+    if re.search(r"\b(backplane|expander)\b",n) or "backplane" in category: return "Backplane"
+    if re.search(r"\b(cpld|fpga)\b",n): return "CPLD/FPGA"
+    if re.search(r"\b(network adapter|ethernet controller|nic firmware)\b",n) or "network" in category: return "NIC/Network"
+    if any(x in category for x in ("sas drive","sata drive","hard drive","solid state drive")) or re.search(r"\b(drive|ssd|hdd)\b",n): return "Drive"
     return None
 
 def _is_firmware_package(candidate):
@@ -98,8 +98,8 @@ def _identity_match(component,model,part,manufacturer,candidate):
     text=" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category")).lower()
     model_display=model.strip()
     model=model_display.lower();part=part.strip().lower();manufacturer=manufacturer.strip().lower()
-    if part and len(part)>=5 and part in text:return "Exact part-number text match: "+part.upper()
-    if model and len(model)>=6 and model in text:return "Exact hardware-model text match: "+model_display
+    if part and len(part)>=5 and re.search(r"(?<![a-z0-9])"+re.escape(part)+r"(?![a-z0-9])",text):return "Exact part-number text match: "+part.upper()
+    if model and len(model)>=6 and re.search(r"(?<![a-z0-9])"+re.escape(model)+r"(?![a-z0-9])",text):return "Exact hardware-model text match: "+model_display
     # Never infer identity from manufacturer or broad family alone.
     return "Not established"
 def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
