@@ -25,7 +25,7 @@ if upload:
             if cp.is_file():
                 try:
                     manifest,items=parse_catalog(cp);rdf=pd.DataFrame(compare_firmware(str(meta.get("Model","")),rows,manifest,items));st.subheader("Catalog candidate assessment")
-                    st.warning("All matches remain Manual verification. Model + component-family matching does not establish exact device compatibility. Verify Dell package applicability, prerequisites, release notes and update path before deployment.")
+                    st.warning("A catalog match is a research result, not deployment approval. “Already Current” means the installed version matches the catalog entry; all update candidates still require applicability, prerequisites, release notes and deployment-path verification.")
                     st.dataframe(rdf,use_container_width=True,hide_index=True);st.download_button("Download recommendations CSV",rdf.to_csv(index=False).encode("utf-8-sig"),file_name=f"{meta.get('ServiceTag','server')}_recommendations.csv",mime="text/csv")
                 except Exception as e:st.error(f"Catalog comparison failed: {e}")
             else:st.info("No local catalog found. Use Download / refresh catalog or enter a local catalog path.")
