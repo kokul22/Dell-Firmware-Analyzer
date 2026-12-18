@@ -14,8 +14,24 @@ from main import analyze
 class CLIPipelineTests(unittest.TestCase):
     def _make_tsr(self, root):
         redfish = io.BytesIO()
-        with tarfile.open(fileobj=redfish, mode="w:gz"):
-            pass
+        with tarfile.open(fileobj=redfish, mode="w:gz") as archive:
+            objects = {
+                "redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/index.json": {
+                    "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1",
+                    "Id": "RAID.Integrated.1-1", "Name": "PERC H965i Front",
+                    "Manufacturer": "Dell", "Model": "PERC H965i Front"
+                },
+                "redfish/v1/UpdateService/FirmwareInventory/Installed-1/index.json": {
+                    "Id": "Installed-1", "Name": "RAID.SL Firmware Inventory",
+                    "Version": "8.14.0.0.18-14",
+                    "RelatedItem": [{"@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1"}]
+                }
+            }
+            for name, obj in objects.items():
+                data = json.dumps(obj).encode("utf-8")
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                archive.addfile(info, io.BytesIO(data))
         inner = io.BytesIO()
         with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("tsr/metadata.json", json.dumps({
