@@ -32,19 +32,25 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
             names=[n for n in inner.namelist() if n.lower().endswith("redfishidracwalk.tar.gz")]
             if not names:warnings.append("Redfish inventory archive was not found.")
             else:
-                with tarfile.open(fileobj=io.BytesIO(inner.read(names[0])),mode="r:gz") as tf:
+                archive_info=inner.getinfo(names[0])
+                if archive_info.file_size>MAX_MEMBER_SIZE:
+                    raise ValueError("Redfish inventory archive exceeds the 512 MB compressed-size limit.")
+                with tarfile.open(fileobj=io.BytesIO(inner.read(names[0])),mode="r|gz") as tf:
                     parsed={}
-                    members=tf.getmembers()
-                    if len(members)>MAX_TAR_MEMBERS:
-                        raise ValueError(f"Redfish archive contains too many members ({len(members)}).")
-                    declared_total=sum(m.size for m in members if m.isfile())
-                    if declared_total>MAX_TAR_TOTAL_SIZE:
-                        raise ValueError("Redfish archive exceeds the 1 GB declared uncompressed-size limit.")
-                    for m in members:
+                    member_count=0
+                    declared_total=0
+                    for m in tf:
+                        member_count+=1
+                        if member_count>MAX_TAR_MEMBERS:
+                            raise ValueError(f"Redfish archive contains too many members (limit {MAX_TAR_MEMBERS}).")
+                        if m.isfile():
+                            declared_total+=m.size
+                            if declared_total>MAX_TAR_TOTAL_SIZE:
+                                raise ValueError("Redfish archive exceeds the 1 GB declared uncompressed-size limit.")
                         if not m.isfile() or not m.name.lower().endswith("/index.json") or m.size>MAX_JSON_SIZE:continue
                         f=tf.extractfile(m)
                         if f is None:continue
-                        obj=_json(f.read())
+                        obj=_json(f.read(MAX_JSON_SIZE+1))
                         if obj:parsed[m.name]=obj
                     resources={o.get("@odata.id"):o for o in parsed.values() if isinstance(o.get("@odata.id"),str)}
                     # Dell OEM NIC inventory is keyed by FQDD rather than the standard Redfish RelatedItem URI.
