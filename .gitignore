@@ -4,8 +4,6 @@ __pycache__/
 venv/
 .env
 .env.*
-
-# Sensitive TSR inputs and generated reports
 uploads/
 reports/
 *.tsr
@@ -17,11 +15,8 @@ reports/
 *.xls
 *.csv
 *.json
-
-# Local Dell catalog cache
 catalogs/*
 !catalogs/.gitkeep
-
 .streamlit/secrets.toml
 .vscode/
 .idea/
