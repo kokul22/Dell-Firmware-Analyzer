@@ -217,10 +217,11 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         if key in seen:continue
         seen.add(key)
         comp=str(row.get("Component","Unknown"));family=_family(comp);provenance=_tsr_provenance(row)
-        if re.search(r"service module installer|driver pack|diagnostics|bootstrap os",comp,re.I):
+        non_firmware_entry=bool(re.search(r"service module|driver pack|diagnostics|bootstrap os",comp,re.I))
+        if non_firmware_entry:
             family=None
         if not family:
-            reason="Inventory entry is diagnostic, OS software, or service tooling rather than a firmware-update candidate." if re.search(r"service module installer|driver pack|diagnostics|bootstrap os",comp,re.I) else "Component family could not be classified."
+            reason="Inventory entry is diagnostic, OS software, or service tooling rather than a firmware-update candidate." if non_firmware_entry else "Component family could not be classified."
             out.append({"Component":comp,"Inventory Components":comp,"Installed Version":row.get("Version",""),"Family":"","Hardware Manufacturer":row.get("Hardware Manufacturer",""),"Hardware Model":row.get("Hardware Model",""),"Hardware Part Number":row.get("Hardware Part Number",""),"Potential Catalog Candidates":0,"Catalog Version Candidate":"","Status":"Not applicable" if reason.startswith("Inventory entry") else "Manual verification","Identity Assessment":"Not established","Version Assessment":"Not assessed","Reason":reason,"Download URL":"","Package":"","Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),**provenance})
             continue
         try:identity=json.loads(row.get("Hardware Identity") or "[]")

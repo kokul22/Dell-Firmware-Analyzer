@@ -83,10 +83,11 @@ class FirmwareMatchingTests(unittest.TestCase):
         self.assertEqual(result["Catalog Version Field"],"VendorVersion")
 
     def test_non_firmware_inventory_entries_are_not_applicable(self):
-        row={"Inventory State":"Installed","Component":"Diagnostics, version 4303A57 Firmware Inventory","Version":"4303A57"}
-        result=compare_firmware("PowerEdge R570",[row],{},[])[0]
-        self.assertEqual(result["Status"],"Not applicable")
-        self.assertEqual(result["Download URL"],"")
+        rows=[{"Inventory State":"Installed","Component":"Diagnostics, version 4303A57 Firmware Inventory","Version":"4303A57"},
+              {"Inventory State":"Installed","Component":"Dell iDRAC Service Module Embedded Package v5.4.0.0, A00","Version":"5.4.0.0"}]
+        results=compare_firmware("PowerEdge R660xs",rows,{},[])
+        self.assertEqual([result["Status"] for result in results],["Not applicable","Not applicable"])
+        self.assertEqual([result["Download URL"] for result in results],["",""])
 
     def test_version_comparison_supports_numeric_dell_suffix(self):
         self.assertEqual(_ver("1.2.3"),(1,2,3))

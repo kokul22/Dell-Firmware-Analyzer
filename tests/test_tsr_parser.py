@@ -48,6 +48,34 @@ class TSRParserTests(unittest.TestCase):
             z.writestr("sample_tsr.zip", inner.getvalue())
         return outer.getvalue()
 
+    def _make_cim_tsr(self):
+        software_identity = """<CIM><MESSAGE><SIMPLEREQ><VALUE.NAMEDINSTANCE>
+          <INSTANCE CLASSNAME="DCIM_SoftwareIdentity">
+            <PROPERTY NAME="ElementName"><VALUE>Broadcom NetXtreme Ethernet (BCM5720) - AA:BB:CC:DD:EE:FF</VALUE></PROPERTY>
+            <PROPERTY NAME="ComponentID"><VALUE>110420</VALUE></PROPERTY>
+            <PROPERTY NAME="FQDD"><VALUE>NIC.Embedded.1-1-1</VALUE></PROPERTY>
+            <PROPERTY NAME="VendorID"><VALUE>14E4</VALUE></PROPERTY>
+            <PROPERTY NAME="VersionString"><VALUE>23.11.4</VALUE></PROPERTY>
+            <PROPERTY NAME="Status"><VALUE>Installed</VALUE></PROPERTY>
+            <PROPERTY NAME="Updateable"><VALUE>1</VALUE></PROPERTY>
+          </INSTANCE>
+          <INSTANCE CLASSNAME="DCIM_SoftwareIdentity">
+            <PROPERTY NAME="ElementName"><VALUE>BIOS</VALUE></PROPERTY>
+            <PROPERTY NAME="ComponentID"><VALUE>15987</VALUE></PROPERTY>
+            <PROPERTY NAME="FQDD"><VALUE>BIOS.Setup.1-1</VALUE></PROPERTY>
+            <PROPERTY NAME="VersionString"><VALUE>2.10.1</VALUE></PROPERTY>
+            <PROPERTY NAME="Status"><VALUE>Available</VALUE></PROPERTY>
+          </INSTANCE>
+        </VALUE.NAMEDINSTANCE></SIMPLEREQ></MESSAGE></CIM>"""
+        inner = io.BytesIO()
+        with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("tsr/metadata.json", json.dumps({"Model": "PowerEdge R660xs"}))
+            archive.writestr("tsr/hardware/sysinfo/inventory/sysinfo_DCIM_SoftwareIdentity.xml", software_identity)
+        outer = io.BytesIO()
+        with zipfile.ZipFile(outer, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.writestr("sample_tsr.zip", inner.getvalue())
+        return outer.getvalue()
+
     def test_nested_tsr_extracts_metadata_firmware_and_related_hardware(self):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "sample.zip"
@@ -59,6 +87,30 @@ class TSRParserTests(unittest.TestCase):
         self.assertEqual(rows[0]["Hardware Model"], "PERC H965i Front")
         self.assertEqual(rows[0]["Version"], "8.14.0.0.18-14")
         self.assertEqual(warnings, [])
+
+    def test_cim_software_identity_fallback_extracts_installed_and_available_records(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.zip"
+            path.write_bytes(self._make_cim_tsr())
+            metadata, rows, warnings = parse_tsr(path)
+        installed = next(row for row in rows if row["Inventory State"] == "Installed")
+        available = next(row for row in rows if row["Inventory State"] == "Available")
+        self.assertEqual(metadata["Model"], "PowerEdge R660xs")
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(installed["Version"], "23.11.4")
+        self.assertEqual(installed["Hardware Manufacturer"], "Broadcom")
+        self.assertEqual(installed["Hardware Model"], "BCM5720")
+        self.assertNotIn("AA:BB:CC:DD:EE:FF", json.dumps(installed))
+        self.assertEqual(available["Component"], "BIOS")
+        self.assertTrue(any("CIM SoftwareIdentity fallback was used" in warning for warning in warnings))
+
+    def test_cim_software_identity_size_limit_is_enforced(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.zip"
+            path.write_bytes(self._make_cim_tsr())
+            with patch("modules.tsr_parser.MAX_CIM_XML_SIZE", 1):
+                with self.assertRaisesRegex(ValueError, "CIM SoftwareIdentity XML exceeds"):
+                    parse_tsr(path)
 
 
     def test_skips_unrelated_nested_zip_and_finds_tsr_archive(self):

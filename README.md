@@ -1,6 +1,6 @@
 # Dell Firmware Analyzer (DFA)
 
-Read-only Python application for Dell TSR inventory extraction and Dell Lifecycle Controller catalog research.
+Read-only Python application for Dell TSR inventory extraction and Dell Lifecycle Controller catalog research. It reads both Redfish firmware inventory exports and TSR CIM `SoftwareIdentity` XML when the Redfish archive is absent.
 
 ## Windows setup
 ```powershell

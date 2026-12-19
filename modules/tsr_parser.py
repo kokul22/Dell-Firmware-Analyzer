@@ -1,5 +1,5 @@
 from __future__ import annotations
-import io,json,tarfile,zipfile
+import io,json,re,tarfile,zipfile,xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any
 MAX_MEMBER_SIZE=512*1024*1024
@@ -8,6 +8,7 @@ MAX_REDFISH_ARCHIVE_SIZE=512*1024*1024
 MAX_JSON_SIZE=3_000_000
 MAX_TAR_MEMBERS=100_000
 MAX_TAR_TOTAL_SIZE=1024*1024*1024
+MAX_CIM_XML_SIZE=50*1024*1024
 def _json(data):
     try:
         v=json.loads(data.decode("utf-8-sig",errors="replace"));return v if isinstance(v,dict) else None
@@ -18,6 +19,38 @@ def _identity(uri,obj,kind="RelatedItem"):
     if d.get("ProductName") and not d.get("Model"):d["Model"]=d["ProductName"]
     if d.get("VendorName") and not d.get("Manufacturer"):d["Manufacturer"]=d["VendorName"]
     return [d] if any(d[k] for k in keys) else []
+def _cim_software_identity_rows(archive):
+    rows=[]
+    for info in archive.infolist():
+        if not info.filename.lower().endswith("sysinfo_dcim_softwareidentity.xml"):continue
+        if info.file_size>MAX_CIM_XML_SIZE:
+            raise ValueError(f"CIM SoftwareIdentity XML exceeds the {MAX_CIM_XML_SIZE // (1024*1024)} MB size limit.")
+        root=ET.fromstring(archive.read(info))
+        for instance in root.iter():
+            if instance.tag.rsplit("}",1)[-1].upper()!="INSTANCE":continue
+            values={}
+            for prop in instance:
+                name=prop.attrib.get("NAME","").strip()
+                if not name:continue
+                value=next((child.text.strip() for child in prop.iter() if child is not prop and child.tag.rsplit("}",1)[-1].upper()=="VALUE" and child.text and child.text.strip()),"")
+                if value:values[name.upper()]=value
+            state=values.get("STATUS","").strip()
+            version=values.get("VERSIONSTRING","").strip()
+            if state.lower() not in ("installed","available") or not version:continue
+            element=values.get("ELEMENTNAME") or values.get("INSTANCEID") or "Unknown firmware component"
+            # Dell appends each NIC's MAC address to ElementName. It is not part
+            # of the model and should not flow into exported recommendation data.
+            component=re.sub(r"\s+-\s+(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\s*$","",element,flags=re.I).strip()
+            model_match=re.search(r"\((BCM\d{4,5})\)",component,re.I)
+            model=model_match.group(1).upper() if model_match else component
+            vendor=values.get("VENDORID","").strip().lower()
+            manufacturer={"14e4":"Broadcom","1028":"Dell"}.get(vendor,"")
+            fqdd=values.get("FQDD","").strip()
+            identity={"Model":model,"ProductName":component,"Identity Type":"CIM SoftwareIdentity"}
+            if manufacturer:identity["Manufacturer"]=manufacturer
+            if fqdd:identity["FQDD"]=fqdd
+            rows.append({"Inventory State":state.title(),"Component":component,"Version":version,"Software ID":values.get("COMPONENTID", ""),"Release Date":"","Release Type":"","Updateable":values.get("UPDATEABLE", ""),"Health":"","Related Hardware":fqdd,"Hardware Manufacturer":manufacturer,"Hardware Model":model,"Hardware Part Number":"","Hardware Identity":json.dumps([identity],ensure_ascii=False),"Source":info.filename})
+    return rows
 def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]]:
     warnings=[];metadata={};firmware=[]
     try:
@@ -61,8 +94,8 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
                 metadata=_json(inner.read(names[0])) or {}
             else:warnings.append("metadata.json was not found.")
             names=[x.filename for x in inner_entries if x.filename.lower().endswith("redfishidracwalk.tar.gz")]
-            if not names:warnings.append("Redfish inventory archive was not found.")
-            else:
+            redfish_missing=not names
+            if names:
                 archive_info=inner.getinfo(names[0])
                 if archive_info.file_size>MAX_REDFISH_ARCHIVE_SIZE:
                     raise ValueError("Redfish inventory archive exceeds the 512 MB compressed-size limit.")
@@ -109,6 +142,10 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
                         parts=list(dict.fromkeys(x["PartNumber"] for x in identities if x.get("PartNumber")))
                         status=obj.get("Status") if isinstance(obj.get("Status"),dict) else {}
                         firmware.append({"Inventory State":state,"Component":str(obj.get("Name") or rid),"Version":str(obj.get("Version","")),"Software ID":str(obj.get("SoftwareId","")),"Release Date":str(obj.get("ReleaseDate") or ""),"Release Type":str(obj.get("ReleaseType") or ""),"Updateable":obj.get("Updateable",""),"Health":str(status.get("Health","")),"Related Hardware":"; ".join(str(x.get("@odata.id","")) for x in related if isinstance(x,dict)),"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(models),"Hardware Part Number":"; ".join(parts),"Hardware Identity":json.dumps(identities,ensure_ascii=False),"Source":name})
+            if not firmware:
+                firmware.extend(_cim_software_identity_rows(inner))
+            if redfish_missing:
+                warnings.append("Redfish inventory archive was not found; CIM SoftwareIdentity fallback was used." if firmware else "Redfish inventory archive was not found.")
     except zipfile.BadZipFile as e:raise ValueError("The uploaded file is not a valid TSR ZIP archive.") from e
     except (OSError,tarfile.TarError) as e:raise ValueError(f"Unable to read TSR archive: {e}") from e
     if not firmware:warnings.append("No Redfish FirmwareInventory records were parsed; TSR layout may differ.")
