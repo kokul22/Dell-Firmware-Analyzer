@@ -73,6 +73,17 @@ class TSRParserTests(unittest.TestCase):
         with zipfile.ZipFile(inner, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("tsr/metadata.json", json.dumps({"Model": "PowerEdge R660xs"}))
             archive.writestr("tsr/hardware/sysinfo/inventory/sysinfo_DCIM_SoftwareIdentity.xml", software_identity)
+            archive.writestr("tsr/hardware/sysinfo/inventory/sysinfo_DCIM_View.xml", """<CIM><MESSAGE><SIMPLEREQ><VALUE.NAMEDINSTANCE>
+              <INSTANCE CLASSNAME="DCIM_NICView">
+                <PROPERTY NAME="FQDD"><VALUE>NIC.Embedded.1-1-1</VALUE></PROPERTY>
+                <PROPERTY NAME="ProductName"><VALUE>Broadcom NetXtreme Ethernet (BCM5720) - AA:BB:CC:DD:EE:FF</VALUE></PROPERTY>
+                <PROPERTY NAME="PartNumber"><VALUE>0VJWVJ</VALUE></PROPERTY>
+              </INSTANCE>
+              <INSTANCE CLASSNAME="DCIM_PCIDeviceView">
+                <PROPERTY NAME="FQDD"><VALUE>NIC.Embedded.1-1-1</VALUE></PROPERTY>
+                <PROPERTY NAME="Description"><VALUE>NetXtreme BCM5720 Gigabit Ethernet PCIe</VALUE></PROPERTY>
+              </INSTANCE>
+            </VALUE.NAMEDINSTANCE></SIMPLEREQ></MESSAGE></CIM>""")
         outer = io.BytesIO()
         with zipfile.ZipFile(outer, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.writestr("sample_tsr.zip", inner.getvalue())
@@ -105,6 +116,10 @@ class TSRParserTests(unittest.TestCase):
         evidence = json.loads(installed["Hardware Identity"])[0]
         self.assertEqual(evidence["DeviceID"], "165F")
         self.assertEqual(evidence["SubVendorID"], "1028")
+        self.assertEqual(evidence["PartNumber"], "0VJWVJ")
+        self.assertEqual(evidence["Model"], "NetXtreme BCM5720 Gigabit Ethernet PCIe")
+        self.assertEqual(evidence["Description"], "NetXtreme BCM5720 Gigabit Ethernet PCIe")
+        self.assertNotIn("AA:BB:CC:DD:EE:FF", json.dumps(evidence))
         self.assertNotIn("AA:BB:CC:DD:EE:FF", json.dumps(installed))
         self.assertEqual(available["Component"], "BIOS")
         self.assertTrue(any("CIM SoftwareIdentity fallback was used" in warning for warning in warnings))
@@ -114,7 +129,7 @@ class TSRParserTests(unittest.TestCase):
             path = Path(td) / "sample.zip"
             path.write_bytes(self._make_cim_tsr())
             with patch("modules.tsr_parser.MAX_CIM_XML_SIZE", 1):
-                with self.assertRaisesRegex(ValueError, "CIM SoftwareIdentity XML exceeds"):
+                with self.assertRaisesRegex(ValueError, "CIM (?:DCIM_View|SoftwareIdentity) XML exceeds"):
                     parse_tsr(path)
 
 
@@ -206,3 +221,4 @@ class TSRParserTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

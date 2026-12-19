@@ -21,6 +21,38 @@ def _identity(uri,obj,kind="RelatedItem"):
     return [d] if any(d[k] for k in keys) else []
 def _cim_software_identity_rows(archive):
     rows=[]
+    hardware_by_fqdd={}
+    # DCIM_View provides the physical model/part identity that SoftwareIdentity
+    # often omits. Join on Dell's stable FQDD so this works across component
+    # types and server generations without model-specific lookup tables.
+    for view_info in archive.infolist():
+        if not view_info.filename.lower().endswith("sysinfo_dcim_view.xml"):continue
+        if view_info.file_size>MAX_CIM_XML_SIZE:
+            raise ValueError(f"CIM DCIM_View XML exceeds the {MAX_CIM_XML_SIZE // (1024*1024)} MB size limit.")
+        view_root=ET.fromstring(archive.read(view_info))
+        for instance in view_root.iter():
+            if instance.tag.rsplit("}",1)[-1].upper()!="INSTANCE":continue
+            values={}
+            for prop in instance:
+                name=prop.attrib.get("NAME","").strip().upper()
+                if not name:continue
+                value=next((child.text.strip() for child in prop.iter() if child is not prop and child.tag.rsplit("}",1)[-1].upper()=="VALUE" and child.text and child.text.strip()),"")
+                if value:values[name]=value
+            fqdd=(values.get("FQDD") or values.get("INSTANCEID") or "").strip()
+            if not fqdd:continue
+            evidence={"Identity Type":"CIM DCIM_View","FQDD":fqdd}
+            for source,target in (("MANUFACTURER","Manufacturer"),("MODEL","Model"),
+                                  ("PRODUCTNAME","ProductName"),("PARTNUMBER","PartNumber"),
+                                  ("REVISION","Revision")):
+                value=values.get(source," ").strip()
+                if value:
+                    if target=="ProductName":value=re.sub(r"\s+-\s+(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\s*$","",value,flags=re.I).strip()
+                    evidence[target]=value
+            description=values.get("DESCRIPTION","").strip()
+            if description:
+                description=re.sub(r"\s+-\s+(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\s*$","",description,flags=re.I).strip()
+                evidence["Description"]=description
+            hardware_by_fqdd.setdefault(fqdd,{}).update(evidence)
     for info in archive.infolist():
         if not info.filename.lower().endswith("sysinfo_dcim_softwareidentity.xml"):continue
         if info.file_size>MAX_CIM_XML_SIZE:
@@ -49,6 +81,15 @@ def _cim_software_identity_rows(archive):
             identity={"Model":model,"ProductName":component,"Identity Type":"CIM SoftwareIdentity"}
             if manufacturer:identity["Manufacturer"]=manufacturer
             if fqdd:identity["FQDD"]=fqdd
+            hardware=hardware_by_fqdd.get(fqdd,{})
+            # Keep the firmware inventory name when no physical model was
+            # reported, but let explicit CIM hardware fields refine it.
+            for key in ("Manufacturer","Model","ProductName","PartNumber","Revision"):
+                if hardware.get(key):identity[key]=hardware[key]
+            # PCI inventory often provides the chipset/product family where
+            # SoftwareIdentity exposes only a short marketing name.
+            if hardware.get("Description"):identity["Model"]=hardware["Description"]
+            if hardware.get("Description"):identity["Description"]=hardware["Description"]
             # Keep stable hardware identifiers from CIM. They are useful for
             # distinguishing adapter/controller variants across PowerEdge
             # generations; omit serials, MAC addresses, and other secrets.
@@ -158,3 +199,4 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
     if not firmware:warnings.append("No Redfish FirmwareInventory records were parsed; TSR layout may differ.")
     firmware.sort(key=lambda x:(x["Component"].lower(),x["Inventory State"],x["Version"]))
     return metadata,firmware,warnings
+

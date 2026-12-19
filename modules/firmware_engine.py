@@ -76,8 +76,9 @@ def _model_supported(item,model):
     target=re.sub(r"\s+"," ",model.lower().strip())
     aliases=[target]+re.findall(r"\b(?:r|t|mx|xe)\d{3,4}[a-z0-9-]*\b",target)
     return any(re.search(r"(?<![a-z0-9])"+re.escape(a)+r"(?![a-z0-9])",re.sub(r"\s+"," ",s.lower())) for s in item.get("supported_systems",[]) for a in aliases if a)
-FAMILIES={"BIOS":(r"\bbios\b",),"iDRAC":(r"\bidrac\b","remote access controller",r"\bbmc\b","lifecycle controller"),"PERC/RAID":(r"\bperc\b",r"\braid\b","raid controller"),"NIC/Network":(r"\bnic\b","network adapter","ethernet","network controller"),"Backplane":("backplane","expander"),"CPLD/FPGA":(r"\bcpld\b",r"\bfpga\b"),"Drive":(r"\bdrive\b","hard drive","solid state",r"\bssd\b",r"\bhdd\b"),"TPM":(r"\btpm\b",)}
+FAMILIES={"BIOS":(r"\bbios\b",),"iDRAC":(r"\bidrac\b","remote access controller",r"\bbmc\b","lifecycle controller"),"PERC/RAID":(r"\bperc\b",r"\braid\b","raid controller"),"NIC/Network":(r"\bnic\b","network adapter","ethernet","network controller"),"Backplane":("backplane","expander"),"CPLD/FPGA":(r"\bcpld\b",r"\bfpga\b"),"Drive":(r"\bdrive\b","hard drive","solid state",r"\bssd\b",r"\bhdd\b"),"Power Supply":(r"\bpower supply\b",r"\bpsu\b"),"TPM":(r"\btpm\b",)}
 def _family(text):
+    if re.search(r"\b(?:disk|drive)[. ]+(?:bay[. ]*)?\d+\b",text,re.I):return "Drive"
     for fam,pats in FAMILIES.items():
         if any(re.search(p,text,re.I) for p in pats):return fam
     return None
@@ -96,6 +97,7 @@ def _catalog_family(candidate):
     if "idrac with lifecycle controller" in category or re.match(r"^idrac(?:\s|$)",n) or "remote access controller firmware" in n: return "iDRAC"
     if re.search(r"\bperc\b|\braid controller\b",n) or "raid controller" in category: return "PERC/RAID"
     if re.search(r"\b(backplane|expander)\b",n) or "backplane" in category: return "Backplane"
+    if re.search(r"\b(power supply|psu)\b",n) or "power supply" in category: return "Power Supply"
     if re.search(r"\b(cpld|fpga)\b",n): return "CPLD/FPGA"
     if re.search(r"\b(network adapter|ethernet controller|nic firmware)\b",n) or "network" in category: return "NIC/Network"
     if any(x in category for x in ("sas drive","sata drive","hard drive","solid state drive")) or re.search(r"\b(drive|ssd|hdd)\b",n): return "Drive"
@@ -161,6 +163,23 @@ def _identity_match(component,model,part,manufacturer,candidate,installed_versio
     for token in model_tokens:
         if len(token)>=4 and re.search(r"(?<![a-z0-9])"+re.escape(token)+r"(?![a-z0-9])",text):
             return "Exact hardware model identifier match: "+token.upper()
+    # Preserve exact hyphenated product family names such as NetXtreme-E.
+    # These names distinguish adapter families even when Dell omits the PCI
+    # chipset code from the package title.
+    family_tokens=re.findall(r"(?<![a-z0-9])[a-z][a-z0-9]*(?:-[a-z0-9]+)+(?![a-z0-9])",model)
+    for token in family_tokens:
+        if re.search(r"(?<![a-z0-9-])"+re.escape(token)+r"(?![a-z0-9-])",text):
+            return "Exact hardware product-family match: "+token
+    if manufacturer:
+        # Some vendor packages use a product-line name while the TSR reports a
+        # more detailed chipset description. Require both vendor and the exact
+        # distinctive product token in the catalog text.
+        model_words=re.findall(r"[a-z][a-z0-9-]{4,}",model)
+        generic={"ethernet","controller","adapter","network","gigabit","device","broadcom","incorporated","systems"}
+        brand=next((word for word in re.findall(r"[a-z0-9]+",manufacturer) if word not in {"inc","incorporated","and","subsidiaries","limited","ltd","company","co"}),"")
+        for token in model_words:
+            if token not in generic and brand and re.search(r"(?<![a-z0-9-])"+re.escape(token)+r"(?![a-z0-9-])",text) and re.search(r"(?<![a-z0-9])"+re.escape(brand)+r"(?![a-z0-9])",text):
+                return "Exact vendor and hardware product-family match: "+brand.title()+" "+token
     broadcom_proof=_broadcom_industry_identity(model_display,manufacturer,candidate,installed_version,server_model)
     if broadcom_proof:return broadcom_proof
     # Never infer identity from manufacturer or broad family alone.
@@ -168,7 +187,7 @@ def _identity_match(component,model,part,manufacturer,candidate,installed_versio
 def _tsr_provenance(row):
     try:raw=json.loads(row.get("Hardware Identity") or "[]")
     except (TypeError,ValueError):raw=[]
-    allowed=("Manufacturer","Model","PartNumber","Revision","ProductName","FQDD","Resource URI","Identity Type",
+    allowed=("Manufacturer","Model","PartNumber","Revision","ProductName","Description","FQDD","Resource URI","Identity Type",
              "ComponentID","VendorID","DeviceID","SubVendorID","SubDeviceID","RevisionID")
     evidence=[]
     for item in raw if isinstance(raw,list) else []:
@@ -303,3 +322,4 @@ def save_catalog_metadata(path,manifest,count):
     metadata.update({"catalog_file":p.name,"downloaded_utc":metadata.get("downloaded_utc",""),"processed_utc":datetime.now(timezone.utc).isoformat(),"catalog_version":manifest.get("version",""),"base_location":manifest.get("baseLocation",""),"software_components":count})
     metadata_path.write_text(json.dumps(metadata,indent=2),encoding="utf-8")
     return metadata
+

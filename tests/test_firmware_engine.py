@@ -29,6 +29,18 @@ class FirmwareMatchingTests(unittest.TestCase):
         candidate={"name":"NIC firmware","description":"Broadcom BCM957414-N225GI0S adapter"}
         self.assertTrue(_identity_match("NIC","Broadcom BCM57414","BCM957414-N225GI0S","Broadcom",candidate).startswith("Exact"))
 
+    def test_vendor_and_product_line_identity_matches_generic_network_package(self):
+        candidate={"name":"Broadcom NetXtreme network device firmware (Dell)"}
+        proof=_identity_match("NIC","NetXtreme BCM5720 Gigabit Ethernet PCIe","","Broadcom",candidate)
+        self.assertTrue(proof.startswith("Exact vendor and hardware product-family match"))
+        different_family={"name":"Broadcom NetXtreme-E Network Device Firmware (Dell)"}
+        self.assertEqual(_identity_match("NIC","NetXtreme BCM5720 Gigabit Ethernet PCIe","","Broadcom",different_family),"Not established")
+
+    def test_disk_bay_inventory_is_classified_as_drive(self):
+        from modules.firmware_engine import _family
+        self.assertEqual(_family("Disk 0 in Backplane 1 of RAID Controller in SL 5"),"Drive")
+        self.assertEqual(_family("Power Supply.Slot.1"),"Power Supply")
+
     def test_broadcom_17g_industry_family_match_uses_server_applicability(self):
         row={"Inventory State":"Installed","Component":"NIC.Slot.Controller.0 Firmware Inventory","Version":"236.1.155.0",
              "Hardware Identity":json.dumps([{"Manufacturer":"Broadcom","Model":"Broadcom BCM57414 2x25G OCP Ethernet NIC","PartNumber":"BCM957414-N225GI0S"}])}
@@ -220,3 +232,4 @@ class FirmwareMatchingTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
+
