@@ -140,7 +140,8 @@ class CLIPipelineTests(unittest.TestCase):
                             "TSR Source":"redfish/FirmwareInventory/Installed-1/index.json",
                             "TSR Related Hardware":"/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1",
                             "TSR Hardware Identity Evidence":"[]","Catalog Source":"Dell Lifecycle Controller Catalog",
-                            "Catalog Version Field":"VendorVersion","Catalog Server Applicability":"R570"}
+                            "Catalog Version Field":"VendorVersion","Catalog Server Applicability":"R570",
+                            "Catalog Supported Devices":"Model Number: HUH721212ALE600"}
             with patch("main.parse_tsr",return_value=({"Model":"PowerEdge R570"},[],[])), \
                  patch("main.parse_catalog",return_value=({"version":"test-1"},[])), \
                  patch("main.compare_firmware",return_value=[recommendation]):
@@ -152,6 +153,7 @@ class CLIPipelineTests(unittest.TestCase):
             headers=[cell.value for cell in next(workbook["Firmware Recommendations"].iter_rows())]
             self.assertIn("TSR Source",headers)
             self.assertIn("Catalog Source",headers)
+            self.assertIn("Catalog Supported Devices",headers)
             workbook.close()
 
 

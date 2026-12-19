@@ -69,7 +69,7 @@ def parse_catalog(path):
             a={k.lower():v for k,v in e.attrib.items()};ss=[]
             for child in e:
                 if _local(child.tag)=="supportedsystems":ss+=_texts(child,{"display","name","model"})
-            rows.append({"name":_display(e,"Name"),"description":_display(e,"Description"),"component_type":_display(e,"ComponentType"),"category":_display(e,"Category"),"criticality":_display(e,"Criticality"),"vendor_version":a.get("vendorversion",""),"dell_version":a.get("dellversion",""),"release_date":a.get("releasedate",a.get("datetime","")),"package_id":a.get("packageid",""),"release_id":a.get("releaseid",""),"path":a.get("path",""),"reboot_required":a.get("rebootrequired",""),"supported_systems":list(dict.fromkeys(ss))})
+            rows.append({"name":_display(e,"Name"),"description":_display(e,"Description"),"supported_devices":_display(e,"SupportedDevices"),"component_type":_display(e,"ComponentType"),"category":_display(e,"Category"),"criticality":_display(e,"Criticality"),"vendor_version":a.get("vendorversion",""),"dell_version":a.get("dellversion",""),"release_date":a.get("releasedate",a.get("datetime","")),"package_id":a.get("packageid",""),"release_id":a.get("releaseid",""),"path":a.get("path",""),"reboot_required":a.get("rebootrequired",""),"supported_systems":list(dict.fromkeys(ss))})
             e.clear()
     return manifest,rows
 def _model_supported(item,model):
@@ -160,7 +160,7 @@ def _url(base,path):
     if path.startswith(("http://","https://")):return path
     return "https://"+base.strip("/")+"/"+path.lstrip("/") if not base.startswith("http") else base.rstrip("/")+"/"+path.lstrip("/")
 def _identity_match(component,model,part,manufacturer,candidate,installed_version="",server_model=""):
-    text=" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category")).lower()
+    text=" ".join(str(candidate.get(k,"")) for k in ("name","description","supported_devices","component_type","category")).lower()
     model_display=model.strip()
     model=model_display.lower();part=part.strip().lower();manufacturer=manufacturer.strip().lower()
     # Dell's FQDD model marker identifies the physical backplane design even
@@ -335,7 +335,7 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
             status="Manual verification"
             reason="Hardware identity matched, but firmware version formats cannot be safely compared. Verify the release notes and installed version manually."
             download_url=_url(base,best.get("path","")) if installed.lower()!=candidate_version.lower() else ""
-        out.append({"Component":comp,"Inventory Components":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":candidate_version,"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id",""),"Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),"Catalog Component Type":best.get("component_type",""),"Catalog Category":best.get("category",""),"Catalog Version Field":_candidate_version_field(best),"Catalog Server Applicability":_catalog_applicability_evidence(best,model),"Identity Evidence Reference":"",**provenance})
+        out.append({"Component":comp,"Inventory Components":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":candidate_version,"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id",""),"Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),"Catalog Component Type":best.get("component_type",""),"Catalog Category":best.get("category",""),"Catalog Supported Devices":best.get("supported_devices",""),"Catalog Version Field":_candidate_version_field(best),"Catalog Server Applicability":_catalog_applicability_evidence(best,model),"Identity Evidence Reference":"",**provenance})
     return _merge_idrac_recommendations(out)
 def save_catalog_metadata(path,manifest,count):
     p=Path(path);metadata_path=p.with_suffix(p.suffix+".json")

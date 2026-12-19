@@ -29,6 +29,23 @@ class FirmwareMatchingTests(unittest.TestCase):
         candidate={"name":"NIC firmware","description":"Broadcom BCM957414-N225GI0S adapter"}
         self.assertTrue(_identity_match("NIC","Broadcom BCM57414","BCM957414-N225GI0S","Broadcom",candidate).startswith("Exact"))
 
+    def test_supported_devices_metadata_can_establish_exact_drive_identity(self):
+        row={"Inventory State":"Installed","Component":"Drive Firmware Inventory","Version":"1.0",
+             "Hardware Identity":json.dumps([{"Manufacturer":"HGST","Model":"HUH721212ALE600"}])}
+        package={"name":"HGST Drive Firmware Update","description":"Firmware update",
+                 "supported_devices":"Model Number: HUH721212ALE600; Regulatory Model Number: ABC123",
+                 "component_type":"Firmware","category":"Serial ATA","vendor_version":"2.0",
+                 "path":"FOLDER/drive.exe","supported_systems":["R570"]}
+        result=compare_firmware("PowerEdge R570",[row],{},[package])[0]
+        self.assertEqual(result["Status"],"Manual verification")
+        self.assertIn("HUH721212ALE600",result["Identity Assessment"])
+        self.assertEqual(result["Catalog Supported Devices"],package["supported_devices"])
+        self.assertTrue(result["Download URL"].endswith("FOLDER/drive.exe"))
+        wrong=dict(package,supported_devices="Model Number: HUH721010ALE600")
+        mismatch=compare_firmware("PowerEdge R570",[row],{},[wrong])[0]
+        self.assertEqual(mismatch["Status"],"Manual verification")
+        self.assertEqual(mismatch["Download URL"],"")
+
     def test_vendor_and_product_line_identity_matches_generic_network_package(self):
         candidate={"name":"Broadcom NetXtreme network device firmware (Dell)"}
         proof=_identity_match("NIC","NetXtreme BCM5720 Gigabit Ethernet PCIe","","Broadcom",candidate)
