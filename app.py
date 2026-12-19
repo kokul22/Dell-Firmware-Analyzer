@@ -12,6 +12,7 @@ def _safe_dataframe(frame):
     return frame.map(safe)
 from modules.tsr_parser import parse_tsr
 from modules.dell_support import support_home_url
+from modules.dell_evidence import load_dell_evidence, attach_dell_evidence
 from modules.firmware_engine import download_catalog,parse_catalog,compare_firmware
 st.set_page_config(page_title="Dell Firmware Analyzer",page_icon="🖥️",layout="wide")
 st.title("Dell Firmware Analyzer")
@@ -24,6 +25,7 @@ if refresh:
         try:st.success(f"Catalog ready: {download_catalog(force=True)}")
         except Exception as e:st.error(f"Catalog download failed: {e}")
 upload=st.file_uploader("Upload Dell TSR ZIP",type=["zip"])
+evidence_upload=st.file_uploader("Optional: import operator-verified Dell Support evidence (JSON)",type=["json"],help="Evidence is attached for review only. It cannot approve or deploy firmware.")
 if upload:
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"upload.zip";path.write_bytes(upload.getvalue())
@@ -33,7 +35,18 @@ if upload:
             cp=Path(local_catalog) if local_catalog.strip() else Path("catalogs/Dell_Lifecycle_Catalog.xml.gz")
             if cp.is_file():
                 try:
-                    manifest,items=parse_catalog(cp);rdf=pd.DataFrame(compare_firmware(str(meta.get("Model","")),rows,manifest,items));st.subheader("Catalog candidate assessment")
+                    manifest,items=parse_catalog(cp)
+                    recommendations=compare_firmware(str(meta.get("Model","")),rows,manifest,items)
+                    if evidence_upload is not None:
+                        try:
+                            portal_evidence=load_dell_evidence(evidence_upload.getvalue())
+                            recommendations=attach_dell_evidence(recommendations,portal_evidence,str(meta.get("Model","")))
+                            attached=sum(1 for row in recommendations if row.get("Dell Portal Evidence"))
+                            st.success(f"Attached {attached} operator-verified Dell evidence record(s). All update candidates remain manual verification.")
+                        except Exception as evidence_error:
+                            st.error(f"Dell evidence import failed: {evidence_error}")
+                    rdf=pd.DataFrame(recommendations)
+                    st.subheader("Catalog candidate assessment")
                     st.warning("A catalog match is a research result, not deployment approval. “Already Current” means the installed version matches the catalog entry; all update candidates still require applicability, prerequisites, release notes and deployment-path verification.")
                     st.dataframe(rdf,use_container_width=True,hide_index=True);st.download_button("Download recommendations CSV",_safe_dataframe(rdf).to_csv(index=False).encode("utf-8-sig"),file_name="dell_firmware_recommendations.csv",mime="text/csv")
                 except Exception as e:st.error(f"Catalog comparison failed: {e}")
