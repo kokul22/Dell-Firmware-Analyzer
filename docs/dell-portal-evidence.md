@@ -39,7 +39,7 @@ The imported record is attached only when component name and any supplied instal
 }
 ```
 
-Replace every example value with details actually verified on Dell Support. The URLs must use HTTPS and a Dell-owned hostname. Do not fabricate package IDs, release IDs, version numbers, dates, or applicability.
+Replace every example value with details actually verified on Dell Support. Every evidence entry must include `component`, `installed_version`, and at least one scope field: `hardware_model`, `hardware_part_number`, or `supported_systems`. The URLs must use HTTPS and a Dell-owned hostname. Do not fabricate package IDs, release IDs, version numbers, dates, or applicability.
 
 ## Safety rules
 
