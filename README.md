@@ -42,3 +42,7 @@ A text match is still **not** proof of compatibility. Every result remains **Man
 
 ## Outputs and privacy
 CLI exports Excel and JSON; browser UI exports inventory/recommendation CSV files and a complete analysis JSON file. TSR files can contain service tags, serials, hostnames, and configuration. Do not commit TSR archives, catalogs, reports, or credentials.
+
+## Dell Support integration
+
+See [Dell Support and TechDirect enrichment](docs/dell-support-integration.md) for the documented API capabilities, integration boundaries, privacy requirements, and future provider design. A Dell login alone does not establish firmware API access; do not configure credentials until an approved API and its scope are confirmed.
