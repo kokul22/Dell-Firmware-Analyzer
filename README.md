@@ -1,6 +1,6 @@
 # Dell Firmware Analyzer (DFA)
 
-Read-only Python application for Dell TSR inventory extraction and Dell Lifecycle Controller catalog research. It reads both Redfish firmware inventory exports and TSR CIM `SoftwareIdentity` XML when the Redfish archive is absent.
+Windows-friendly Python application for local Dell TSR inventory analysis, Dell catalog matching, and package retrieval. TSR data stays on the client PC. DFA never runs, stages, installs, or flashes firmware.
 
 ## Windows setup
 ```powershell
@@ -30,10 +30,19 @@ python main.py "C:\Path\To\TSR.zip" --refresh-catalog
 A catalog failure does not discard the TSR inventory report. The Windows `run_cli.bat` launcher preserves the Python exit code so it can be detected by scripts and scheduled tasks.
 
 ## Browser UI
+
+On Windows, double-click `run_web.bat`. It creates a local virtual environment, installs the required Python packages, and starts the browser UI. Install Python 3.12, 3.13, or 3.14 first. The first launch needs internet access for Python packages and the Dell catalog.
+
+The UI checks the Dell catalog automatically when a TSR is uploaded and refreshes the cached catalog when it is more than seven days old. You can also refresh it from the sidebar.
+
+For a command-line launch after setup:
+
 ```powershell
 python -m streamlit run app.py
 ```
 Open http://localhost:8501.
+
+When exact update candidates are available, choose **Download and verify matched Dell packages**. DFA only downloads HTTPS links from `downloads.dell.com`, requires a SHA-256 digest in Dell's catalog, checks every downloaded byte against that digest, and removes files that fail verification. Packages are saved under `downloads/<server-model>/`; packages without a catalog digest are skipped. A successful digest check confirms the package matches the downloaded catalog entry; it does not validate installation prerequisites or approve deployment.
 
 ## Matching safety model
 DFA resolves Redfish RelatedItem links to hardware inventory where available, including Dell OEM NIC FQDD records. When Redfish inventory is absent, it reads CIM `SoftwareIdentity` records and joins CIM hardware views by FQDD to recover model, part-number, and PCI product descriptions. It maps Dell catalog interface categories such as SAS RAID, SAS non-RAID, Serial ATA, NVMe, Fibre Channel, and BOSS to component families so their packages can be considered for installed components. For device-level matching, it uses Dell's `SupportedDevices` model and part-number details as well as package titles and descriptions. Catalog candidates are filtered by the TSR server model's explicit Dell supported-system entries and component family. Device-level components require hardware identity evidence, including exact model or part-number tokens when package titles omit slot/location suffixes; platform-level BIOS and iDRAC packages require explicit catalog applicability to the server and the correct firmware family. Backplane packages use FQDD subtype evidence when available. When the TSR lacks the physical subtype but Dell lists exactly one backplane package for that server, DFA exposes it as a manual candidate and states the missing verification. Ambiguous backplane candidates have no download link. The matcher has no server-generation allowlist: the same rules apply to any PowerEdge model present in both the TSR and Dell catalog.
@@ -48,11 +57,11 @@ Recommendation statuses have different meanings:
 - **Not found in catalog**: no package in the parsed catalog matched the server and component family. A vendor package that does not list the server is not presented as applicable. This does not prove that no update exists or that the component is current.
 - **Not applicable**: the TSR record is diagnostic, driver-pack, bootstrap, or service-tooling information, rather than an installed hardware firmware component.
 
-The recommendations include TSR source and related-hardware references, sanitized component identity evidence, Dell catalog source, package/version fields, and server applicability evidence. Duplicate BMC and Lifecycle Controller rows for the same iDRAC package are consolidated while retaining both inventory sources. A catalog match is still **not** proof of installation compatibility. DFA never stages, installs, or flashes firmware.
+The recommendations include TSR source and related-hardware references, sanitized component identity evidence, Dell catalog source, package/version fields, package SHA-256 where Dell provides it, and server applicability evidence. Duplicate BMC and Lifecycle Controller rows for the same iDRAC package are consolidated while retaining both inventory sources. A catalog match is still **not** proof of installation compatibility. DFA never stages, installs, or flashes firmware.
 
 ## Outputs and privacy
-CLI exports Excel and JSON; browser UI exports inventory/recommendation CSV files and a complete analysis JSON file. TSR files can contain service tags, serials, hostnames, and configuration. Do not commit TSR archives, catalogs, reports, or credentials.
+CLI exports Excel and JSON; browser UI exports inventory/recommendation CSV files and a complete analysis JSON file. TSR files can contain service tags, serials, hostnames, and configuration. Do not commit TSR archives, catalogs, reports, downloaded packages, or credentials.
 
 ## Dell Support integration
 
-See [Regular Dell account workflow](docs/regular-dell-account-workflow.md) for the browser-assisted Support lookup and [operator-supplied Dell portal evidence](docs/dell-portal-evidence.md) for importing verified package details into recommendation reports. The Streamlit app opens Dell Support so the operator can sign in and enter the Service Tag directly on Dell's site; DFA does not collect credentials or scrape the portal. See [Dell Support and TechDirect enrichment](docs/dell-support-integration.md) for documented API capabilities and the boundary for future authorized API integration.
+The Streamlit app can open Dell Support for coverage gaps, but DFA does not collect credentials or scrape the portal. Some component families are absent from Dell's public catalog, and packages without a catalog SHA-256 are not auto-downloaded. See [Dell Support and TechDirect enrichment](docs/dell-support-integration.md) for the current limits on account/API integration.

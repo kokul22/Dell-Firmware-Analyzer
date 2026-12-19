@@ -17,6 +17,7 @@ reports/
 *.json
 catalogs/*
 !catalogs/.gitkeep
+downloads/
 .streamlit/secrets.toml
 .vscode/
 .idea/

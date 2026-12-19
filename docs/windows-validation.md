@@ -1,94 +1,41 @@
-# Windows end-to-end validation
+# Windows client validation
 
-This checklist is for the operator's local Windows workstation. Use a real TSR and Dell catalog already stored locally. Do not upload TSR archives, analysis JSON, Excel reports, Service Tags, serial numbers, or hostnames to GitHub issues or pull requests.
+Use a real TSR on a Windows client PC. DFA downloads or refreshes the Dell catalog itself. TSR archives and generated reports can contain Service Tags, serial numbers, hostnames, and configuration; keep them private and do not attach them to GitHub issues or pull requests.
 
-## 1. Update the branch
+## Launch the app
 
-Open PowerShell:
+Install Python 3.12, 3.13, or 3.14, then double-click `run_web.bat` in File Explorer. The launcher creates a local virtual environment, installs Python dependencies, and opens the browser UI. The first launch requires internet access.
 
-```powershell
-cd "C:\Users\Kokul\Documents\Github\Dell-Firmware-Analyzer"
-git fetch origin
-git checkout feature/import-v2.1-source
-git pull --ff-only
-git rev-parse --short HEAD
-```
-
-Confirm the checked-out commit matches the latest commit shown for the branch before testing.
-
-## 2. Prepare the Python environment
+Alternatively, from PowerShell:
 
 ```powershell
-python --version
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+cd "C:\Path\To\Dell-Firmware-Analyzer"
+.\run_web.bat
 ```
 
-If the virtual environment already exists, activate it and install the requirements rather than recreating it.
+## Analyze a real server
 
-## 3. Run automated tests locally
+1. Open `http://localhost:8501`.
+2. Upload the TSR ZIP from the client PC.
+3. Check that the detected server model and firmware inventory look correct.
+4. Let DFA retrieve the current Dell Lifecycle Controller catalog and display recommendations.
+5. Select **Download and verify matched Dell packages** to retrieve exact update candidates.
+6. Confirm each retrieved file reports **Downloaded and SHA-256 verified**. Files are saved under `downloads/<server-model>/`.
+7. Download and inspect the inventory CSV, recommendations CSV, and analysis JSON locally.
 
-```powershell
-python -m compileall -q .
-python -m unittest discover -s tests -v
-```
+The downloader accepts only HTTPS package URLs from `downloads.dell.com` and requires a SHA-256 digest in Dell's catalog. It removes partial or mismatched files. Candidates without a catalog digest are skipped; this does not mean no update exists. DFA does not execute or install firmware.
 
-Expected: compilation succeeds and the full test suite reports `OK`.
-
-## 4. Run the real TSR and catalog through the CLI
-
-Replace the two example paths with the locations of the existing local TSR ZIP and Dell Lifecycle Controller catalog XML/XML.GZ:
+## Optional CLI validation
 
 ```powershell
 $Tsr = "D:\Dell\TSR\your-server-tsr.zip"
-$Catalog = "D:\Dell\Catalog\Dell_Lifecycle_Catalog.xml.gz"
 $Output = Join-Path (Get-Location) "reports\real-tsr-validation"
-
-python main.py $Tsr --catalog $Catalog --output $Output
+python main.py $Tsr --refresh-catalog --output $Output
 $LASTEXITCODE
 ```
 
-Expected:
-- The server model is identified from TSR metadata.
-- Firmware inventory rows are parsed from the Redfish inventory.
-- The local Dell catalog is parsed and its component count is displayed.
-- An Excel compliance report and a JSON analysis report are created under the output directory.
-- The process exits with code `0` when both TSR and catalog processing succeed.
-- Candidate firmware remains research-only / Manual verification unless all compatibility evidence is established. DFA does not flash or install firmware.
+Expected: exit code `0`; an Excel report and JSON report are created. The workbook contains `Server Summary`, `Firmware Inventory`, `Firmware Recommendations`, and `Parser Notes` sheets. A failed catalog fetch still preserves the inventory report and returns exit code `2`.
 
-The exact recommendation count can vary with the catalog and stricter matching rules. Do not treat a candidate count as a pass/fail criterion.
+## Report results safely
 
-## 5. Inspect the generated report locally
-
-Check these workbook sheets:
-- `Server Summary`
-- `Firmware Inventory`
-- `Firmware Recommendations`
-- `Parser Notes`
-
-The recommendation sheet includes TSR source and related-resource references, sanitized hardware identity evidence, Dell catalog source and version field, and the supported-server evidence used for the match. BMC/Lifecycle Controller rows that resolve to the same iDRAC package appear as one recommendation with both inventory sources retained.
-
-Compare the inventory against the server's iDRAC inventory. Pay particular attention to BIOS, iDRAC, PERC, Broadcom NICs, drives, and any devices whose TSR RelatedItem identity is incomplete. Confirm the Broadcom version format selects the correct Dell or Industry package family. A missing or ambiguous identity should remain unverified rather than receiving a guessed firmware match. `Already Current` applies only to a matched catalog entry; `Not found in catalog` is not evidence that a component is up to date.
-
-Confirm that the Excel and JSON files contain the expected local data. Keep these outputs private because they can include Service Tags, serial numbers, hostnames, and hardware inventory.
-
-## 6. Optional browser UI smoke test
-
-```powershell
-python -m streamlit run app.py
-```
-
-Open `http://localhost:8501`, upload the TSR locally, select the local catalog path in the sidebar, and confirm inventory and candidate assessment render. Check that the inventory CSV, recommendations CSV, and analysis JSON download buttons work. Do not share the downloaded files publicly.
-
-## Report back
-
-Share only:
-- the short commit SHA tested;
-- whether unit tests passed;
-- CLI exit code;
-- whether the four Excel sheets were created;
-- any sanitized error text.
-
-Do not send the TSR, Service Tag, hostname, serial numbers, or generated reports. If there is an error, include the relevant sanitized console message and the step where it occurred.
+Share only the short commit SHA, test result, CLI exit code, whether the workbook sheets were created, and sanitized error text. Do not share the TSR, Service Tag, hostname, serial numbers, or generated reports.

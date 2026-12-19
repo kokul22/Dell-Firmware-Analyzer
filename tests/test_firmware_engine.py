@@ -1,13 +1,64 @@
 import gzip
+import hashlib
+import io
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from modules.firmware_engine import _model_supported, _identity_match, _ver, _date, _catalog_family, compare_firmware, parse_catalog
+from modules.firmware_engine import _model_supported, _identity_match, _ver, _date, _catalog_family, compare_firmware, parse_catalog, download_matched_packages
+
+
+class FakeDownloadResponse(io.BytesIO):
+    def geturl(self):
+        return "https://downloads.dell.com/FOLDER/package.exe"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
 
 
 class FirmwareMatchingTests(unittest.TestCase):
+    def test_catalog_sha256_is_extracted(self):
+        expected="a"*64
+        xml=f'''<Catalog><SoftwareComponent packageID="X" path="FOLDER/file.exe">
+        <Name>Firmware</Name><Cryptography><Hash algorithm="SHA256">{expected}</Hash></Cryptography>
+        </SoftwareComponent></Catalog>'''
+        with tempfile.TemporaryDirectory() as td:
+            path=Path(td)/"catalog.xml";path.write_text(xml,encoding="utf-8")
+            _,items=parse_catalog(path)
+        self.assertEqual(items[0]["sha256"],expected)
+
+    def test_downloaded_package_must_match_dell_catalog_sha256(self):
+        payload=b"signed Dell package bytes"
+        expected=hashlib.sha256(payload).hexdigest()
+        response=FakeDownloadResponse(payload)
+        recommendation={"Download URL":"https://downloads.dell.com/FOLDER/package.exe","Package SHA256":expected}
+        with tempfile.TemporaryDirectory() as td, patch("modules.firmware_engine.urllib.request.urlopen",return_value=response):
+            result=download_matched_packages([recommendation],td)
+            self.assertEqual(result[0]["status"],"Downloaded and SHA-256 verified")
+            self.assertEqual(Path(result[0]["path"]).read_bytes(),payload)
+
+    def test_package_download_rejects_missing_digest_and_non_dell_urls(self):
+        rows=[
+            {"Download URL":"https://downloads.dell.com/FOLDER/nohash.exe"},
+            {"Download URL":"https://example.com/FOLDER/unknown.exe","Package SHA256":"a"*64},
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            result=download_matched_packages(rows,td)
+        self.assertEqual([row["status"] for row in result],["Skipped","Rejected"])
+
+    def test_hash_mismatch_removes_partial_package(self):
+        payload=b"wrong package contents"
+        response=FakeDownloadResponse(payload)
+        row={"Download URL":"https://downloads.dell.com/FOLDER/package.exe","Package SHA256":"0"*64}
+        with tempfile.TemporaryDirectory() as td, patch("modules.firmware_engine.urllib.request.urlopen",return_value=response):
+            result=download_matched_packages([row],td)
+            self.assertEqual(result[0]["status"],"Failed verification/download")
+            self.assertEqual(list(Path(td).iterdir()),[])
+
     def test_poweredge_model_alias(self):
         item={"supported_systems":["R570"]}
         self.assertTrue(_model_supported(item,"PowerEdge R570"))

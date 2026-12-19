@@ -1,12 +1,15 @@
 from __future__ import annotations
-import gzip,json,re,urllib.request,xml.etree.ElementTree as ET
+import gzip,hashlib,json,re,urllib.request,xml.etree.ElementTree as ET
 from datetime import datetime,timezone
 from pathlib import Path
+from urllib.parse import unquote,urlsplit
 DEFAULT_CATALOG_URL="https://downloads.dell.com/catalog/Catalog.xml.gz"
 DEFAULT_DOWNLOAD_BASE="https://downloads.dell.com/"
 BROADCOM_17G_GUIDANCE_URL="https://www.dell.com/support/kbdoc/en-us/000365648/poweredge-choosing-the-right-broadcom-firmware-update-for-17g-servers"
 MAX_CATALOG_BYTES=600*1024*1024
 MAX_CATALOG_UNCOMPRESSED_BYTES=2*1024*1024*1024
+MAX_PACKAGE_BYTES=4*1024*1024*1024
+CATALOG_MAX_AGE_SECONDS=7*24*60*60
 
 class _LimitedReader:
     """Bound bytes consumed from a catalog, including decompressed gzip data."""
@@ -37,7 +40,16 @@ def _display(node,name):
     return ""
 def download_catalog(url=DEFAULT_CATALOG_URL,cache_dir="catalogs",force=False):
     d=Path(cache_dir);d.mkdir(parents=True,exist_ok=True);target=d/"Dell_Lifecycle_Catalog.xml.gz"
-    if target.exists() and target.stat().st_size and not force:return target
+    metadata_path=target.with_suffix(target.suffix+".json")
+    if target.exists() and target.stat().st_size and not force:
+        try:
+            metadata=json.loads(metadata_path.read_text(encoding="utf-8"))
+            downloaded=datetime.fromisoformat(metadata.get("downloaded_utc","").replace("Z","+00:00"))
+            if downloaded.tzinfo is None:downloaded=downloaded.replace(tzinfo=timezone.utc)
+            age=(datetime.now(timezone.utc)-downloaded.astimezone(timezone.utc)).total_seconds()
+            if 0<=age<CATALOG_MAX_AGE_SECONDS:return target
+        except (OSError,ValueError,TypeError):
+            pass
     tmp=target.with_suffix(".download");total=0
     try:
         req=urllib.request.Request(url,headers={"User-Agent":"Dell-Firmware-Analyzer/3.0 read-only"})
@@ -48,9 +60,11 @@ def download_catalog(url=DEFAULT_CATALOG_URL,cache_dir="catalogs",force=False):
                 total+=len(b)
                 if total>MAX_CATALOG_BYTES:raise ValueError("Catalog exceeds 600 MB limit")
                 f.write(b)
-        with gzip.open(tmp,"rb") as g:g.read(1024)
+        # Parse the complete temporary catalog before replacing a previously
+        # usable cache. This validates gzip CRC and XML structure up front.
+        parse_catalog(tmp)
         tmp.replace(target)
-        target.with_suffix(target.suffix+".json").write_text(json.dumps({"catalog_file":target.name,"downloaded_utc":datetime.now(timezone.utc).isoformat()},indent=2),encoding="utf-8")
+        metadata_path.write_text(json.dumps({"catalog_file":target.name,"downloaded_utc":datetime.now(timezone.utc).isoformat()},indent=2),encoding="utf-8")
     except Exception:
         tmp.unlink(missing_ok=True);raise
     return target
@@ -69,7 +83,12 @@ def parse_catalog(path):
             a={k.lower():v for k,v in e.attrib.items()};ss=[]
             for child in e:
                 if _local(child.tag)=="supportedsystems":ss+=_texts(child,{"display","name","model"})
-            rows.append({"name":_display(e,"Name"),"description":_display(e,"Description"),"supported_devices":_display(e,"SupportedDevices"),"component_type":_display(e,"ComponentType"),"category":_display(e,"Category"),"criticality":_display(e,"Criticality"),"vendor_version":a.get("vendorversion",""),"dell_version":a.get("dellversion",""),"release_date":a.get("releasedate",a.get("datetime","")),"package_id":a.get("packageid",""),"release_id":a.get("releaseid",""),"path":a.get("path",""),"reboot_required":a.get("rebootrequired",""),"supported_systems":list(dict.fromkeys(ss))})
+            sha256=""
+            for crypto in e.iter():
+                if _local(crypto.tag)=="hash" and str(crypto.attrib.get("algorithm","" )).replace("-","").lower()=="sha256":
+                    sha256=(crypto.text or "").strip().lower()
+                    break
+            rows.append({"name":_display(e,"Name"),"description":_display(e,"Description"),"supported_devices":_display(e,"SupportedDevices"),"component_type":_display(e,"ComponentType"),"category":_display(e,"Category"),"criticality":_display(e,"Criticality"),"vendor_version":a.get("vendorversion",""),"dell_version":a.get("dellversion",""),"release_date":a.get("releasedate",a.get("datetime","")),"package_id":a.get("packageid",""),"release_id":a.get("releaseid",""),"path":a.get("path",""),"reboot_required":a.get("rebootrequired",""),"sha256":sha256,"supported_systems":list(dict.fromkeys(ss))})
             e.clear()
     return manifest,rows
 def _model_supported(item,model):
@@ -159,6 +178,61 @@ def _ver(s):
 def _url(base,path):
     if path.startswith(("http://","https://")):return path
     return "https://"+base.strip("/")+"/"+path.lstrip("/") if not base.startswith("http") else base.rstrip("/")+"/"+path.lstrip("/")
+
+def download_matched_packages(recommendations,destination="downloads",max_bytes=MAX_PACKAGE_BYTES):
+    """Download exact Dell catalog candidates and verify Dell's catalog SHA-256.
+
+    No package is executed. Downloads without a catalog SHA-256 or from outside
+    downloads.dell.com are rejected so clients do not receive unverifiable files.
+    """
+    folder=Path(destination);folder.mkdir(parents=True,exist_ok=True)
+    results=[];seen=set()
+    for row in recommendations:
+        url=str(row.get("Download URL") or "").strip()
+        if not url or url in seen:continue
+        seen.add(url)
+        expected=str(row.get("Package SHA256") or "").strip().lower()
+        parsed=urlsplit(url)
+        if parsed.scheme!="https" or parsed.hostname!="downloads.dell.com" or parsed.username or parsed.password:
+            results.append({"url":url,"status":"Rejected","detail":"Package URL is not on Dell's HTTPS download host."});continue
+        if not re.fullmatch(r"[a-f0-9]{64}",expected):
+            results.append({"url":url,"status":"Skipped","detail":"Dell catalog does not provide a SHA-256 digest for this package."});continue
+        basename=Path(unquote(parsed.path)).name
+        if not basename or basename in (".",".."):
+            results.append({"url":url,"status":"Rejected","detail":"Package URL does not contain a safe filename."});continue
+        target=folder/f"{expected[:12]}_{basename}"
+        if target.is_file():
+            existing_hash=hashlib.sha256()
+            with target.open("rb") as existing:
+                for block in iter(lambda:existing.read(1024*1024),b""):
+                    existing_hash.update(block)
+            digest=existing_hash.hexdigest()
+            if digest==expected:
+                results.append({"url":url,"status":"Already verified","path":str(target),"sha256":digest});continue
+            target.unlink(missing_ok=True)
+        temporary=target.with_suffix(target.suffix+".part")
+        digest=hashlib.sha256();total=0
+        try:
+            req=urllib.request.Request(url,headers={"User-Agent":"Dell-Firmware-Analyzer/3.0 read-only"})
+            with urllib.request.urlopen(req,timeout=120) as response:
+                final=urlsplit(response.geturl())
+                if final.scheme!="https" or final.hostname!="downloads.dell.com":
+                    raise ValueError("Dell download redirected outside downloads.dell.com")
+                with temporary.open("wb") as stream:
+                    while True:
+                        block=response.read(1024*1024)
+                        if not block:break
+                        total+=len(block)
+                        if total>max_bytes:raise ValueError(f"Package exceeds {max_bytes} byte size limit")
+                        digest.update(block);stream.write(block)
+            actual=digest.hexdigest()
+            if actual!=expected:raise ValueError("Downloaded package SHA-256 does not match Dell's catalog")
+            temporary.replace(target)
+            results.append({"url":url,"status":"Downloaded and SHA-256 verified","path":str(target),"sha256":actual})
+        except Exception as exc:
+            temporary.unlink(missing_ok=True)
+            results.append({"url":url,"status":"Failed verification/download","detail":str(exc)})
+    return results
 def _identity_match(component,model,part,manufacturer,candidate,installed_version="",server_model=""):
     text=" ".join(str(candidate.get(k,"")) for k in ("name","description","supported_devices","component_type","category")).lower()
     model_display=model.strip()
@@ -335,7 +409,7 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
             status="Manual verification"
             reason="Hardware identity matched, but firmware version formats cannot be safely compared. Verify the release notes and installed version manually."
             download_url=_url(base,best.get("path","")) if installed.lower()!=candidate_version.lower() else ""
-        out.append({"Component":comp,"Inventory Components":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":candidate_version,"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id",""),"Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),"Catalog Component Type":best.get("component_type",""),"Catalog Category":best.get("category",""),"Catalog Supported Devices":best.get("supported_devices",""),"Catalog Version Field":_candidate_version_field(best),"Catalog Server Applicability":_catalog_applicability_evidence(best,model),"Identity Evidence Reference":"",**provenance})
+        out.append({"Component":comp,"Inventory Components":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":candidate_version,"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Package SHA256":best.get("sha256",""),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id",""),"Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),"Catalog Component Type":best.get("component_type",""),"Catalog Category":best.get("category",""),"Catalog Supported Devices":best.get("supported_devices",""),"Catalog Version Field":_candidate_version_field(best),"Catalog Server Applicability":_catalog_applicability_evidence(best,model),"Identity Evidence Reference":"",**provenance})
     return _merge_idrac_recommendations(out)
 def save_catalog_metadata(path,manifest,count):
     p=Path(path);metadata_path=p.with_suffix(p.suffix+".json")
