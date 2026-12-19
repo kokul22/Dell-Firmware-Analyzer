@@ -35,7 +35,11 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
                 try:
                     payload=outer.read(candidate)
                     with zipfile.ZipFile(io.BytesIO(payload)) as probe:
-                        probe_names=[x.filename.lower() for x in probe.infolist()]
+                        probe_entries=probe.infolist()
+                        if len(probe_entries)>MAX_ZIP_ENTRIES:
+                            warnings.append(f"Skipped nested archive {Path(candidate.filename).name}: contains too many entries (limit {MAX_ZIP_ENTRIES}).")
+                            continue
+                        probe_names=[x.filename.lower() for x in probe_entries]
                         if any(n.endswith("tsr/metadata.json") for n in probe_names) or any(n.endswith("redfishidracwalk.tar.gz") for n in probe_names):
                             inner_bytes=payload
                             break
