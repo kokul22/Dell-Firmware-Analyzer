@@ -101,6 +101,9 @@ def _catalog_family(candidate):
 
 def _is_firmware_package(candidate):
     return str(candidate.get("component_type","")).strip().lower()=="firmware"
+def _candidate_version(candidate):
+    """Return Dell's version field, preferring vendor version when present."""
+    return str(candidate.get("vendor_version") or candidate.get("dell_version") or "").strip()
 def _date(s):
     """Return a UTC-aware timestamp so mixed catalog date formats sort safely."""
     try:
@@ -158,7 +161,7 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         # Keep same-family packages as research candidates. Also allow a package
         # with an exact device model/part match even when Dell's catalog labels
         # its component family opaquely (common with drive firmware packages).
-        broad=[x for x in model_rows if x.get("path") and x.get("vendor_version") and
+        broad=[x for x in model_rows if x.get("path") and _candidate_version(x) and
                _is_firmware_package(x) and
                (candidate_family(x)==family or (candidate_family(x) is None and family not in ("BIOS","iDRAC","TPM") and any(
                    _identity_match(comp,m,p,man,x).startswith("Exact")
@@ -179,12 +182,13 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         # Prefer the highest parseable vendor version, not simply the newest
         # release date. If versions are opaque, retain newest-date ordering.
         def candidate_order(pair):
-            version=_ver(pair[0].get("vendor_version",""))
+            version=_ver(_candidate_version(pair[0]))
             return (version is not None,version or (),_date(pair[0].get("release_date","")))
         exact.sort(key=candidate_order,reverse=True)
         best,proof=exact[0]
-        iv,cv=_ver(installed),_ver(str(best.get("vendor_version","")))
-        if installed and installed.casefold()==str(best.get("vendor_version","")).strip().casefold():
+        candidate_version=_candidate_version(best)
+        iv,cv=_ver(installed),_ver(candidate_version)
+        if installed and installed.casefold()==candidate_version.casefold():
             va="Installed version exactly matches catalog version text"
             status="Already Current"
             reason="Installed firmware version text exactly matches the exact-identity catalog package. No update link is presented."
@@ -208,8 +212,8 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
             va="Not safely comparable"
             status="Manual verification"
             reason="Hardware identity matched, but firmware version formats cannot be safely compared. Verify the release notes and installed version manually."
-            download_url=_url(base,best.get("path","")) if installed.lower()!=str(best.get("vendor_version","")).strip().lower() else ""
-        out.append({"Component":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":best.get("vendor_version",""),"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id","")})
+            download_url=_url(base,best.get("path","")) if installed.lower()!=candidate_version.lower() else ""
+        out.append({"Component":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":candidate_version,"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id","")})
     return out
 def save_catalog_metadata(path,manifest,count):
     p=Path(path);p.with_suffix(p.suffix+".json").write_text(json.dumps({"catalog_file":p.name,"downloaded_utc":datetime.now(timezone.utc).isoformat(),"catalog_version":manifest.get("version",""),"base_location":manifest.get("baseLocation",""),"software_components":count},indent=2),encoding="utf-8")
