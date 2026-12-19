@@ -25,8 +25,14 @@ class DellEvidenceTests(unittest.TestCase):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 load_dell_evidence({
                     "schema_version": 1,
-                    "evidence": [{"component": "BIOS", "download_url": url}],
+                    "evidence": [{"component": "BIOS", "installed_version": "1.0", "supported_systems": ["PowerEdge R570"], "download_url": url}],
                 })
+
+    def test_accepts_json_text_and_rejects_unscoped_evidence(self):
+        evidence = load_dell_evidence('{"schema_version":1,"evidence":[{"component":"BIOS","installed_version":"1.0","supported_systems":["PowerEdge R570"]}]}')
+        self.assertEqual(evidence[0]["component"], "BIOS")
+        with self.assertRaises(ValueError):
+            load_dell_evidence({"schema_version": 1, "evidence": [{"component": "BIOS", "installed_version": "1.0"}]})
 
     def test_requires_supported_schema(self):
         with self.assertRaises(ValueError):
