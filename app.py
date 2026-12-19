@@ -11,6 +11,7 @@ def _safe_dataframe(frame):
         return value
     return frame.map(safe)
 from modules.tsr_parser import parse_tsr
+from modules.dell_support import support_home_url
 from modules.firmware_engine import download_catalog,parse_catalog,compare_firmware
 st.set_page_config(page_title="Dell Firmware Analyzer",page_icon="🖥️",layout="wide")
 st.title("Dell Firmware Analyzer")
@@ -28,7 +29,7 @@ if upload:
         path=Path(tmp)/"upload.zip";path.write_bytes(upload.getvalue())
         try:
             meta,rows,warnings=parse_tsr(path);a,b,c=st.columns(3);a.metric("Server model",meta.get("Model") or "Unknown");b.metric("Service Tag",meta.get("ServiceTag") or "Unknown");c.metric("Firmware records",len(rows))
-            st.subheader("Server details");st.json({k:v for k,v in meta.items() if v});st.subheader("Firmware inventory");df=pd.DataFrame(rows);st.dataframe(df,use_container_width=True,hide_index=True)
+            st.subheader("Server details");st.json({k:v for k,v in meta.items() if v});st.link_button("Open Dell Support", support_home_url("in"), help="Opens Dell Support in your browser. Sign in there if needed and enter the Service Tag manually. DFA does not send the Service Tag or handle your login.");st.caption("Dell portal lookup is operator-assisted. No password, OTP, browser session, or Service Tag is sent to DFA or an undocumented Dell endpoint.");st.subheader("Firmware inventory");df=pd.DataFrame(rows);st.dataframe(df,use_container_width=True,hide_index=True)
             cp=Path(local_catalog) if local_catalog.strip() else Path("catalogs/Dell_Lifecycle_Catalog.xml.gz")
             if cp.is_file():
                 try:
