@@ -100,7 +100,9 @@ def _catalog_family(candidate):
     return None
 
 def _is_firmware_package(candidate):
-    return str(candidate.get("component_type","")).strip().lower()=="firmware"
+    # Dell labels BIOS DUPs with ComponentType="BIOS" in the catalog even
+    # though they are firmware packages. Keep those eligible for matching.
+    return str(candidate.get("component_type","")).strip().lower() in ("firmware","bios")
 def _candidate_version(candidate):
     """Return Dell's version field, preferring vendor version when present."""
     return str(candidate.get("vendor_version") or candidate.get("dell_version") or "").strip()

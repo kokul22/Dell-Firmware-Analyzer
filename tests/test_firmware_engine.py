@@ -119,7 +119,7 @@ class FirmwareMatchingTests(unittest.TestCase):
     def test_bios_candidate_uses_dell_version_when_vendor_version_missing(self):
         row={"Inventory State":"Installed","Component":"BIOS Firmware Inventory","Version":"1.9.5","Hardware Identity":"[]"}
         package={"name":"Dell Server PowerEdge BIOS update","description":"BIOS for PowerEdge R570",
-                 "component_type":"Firmware","category":"BIOS","dell_version":"1.10.5",
+                 "component_type":"BIOS","category":"BIOS","dell_version":"1.10.5",
                  "path":"FOLDER/bios.exe","supported_systems":["PowerEdge R570"]}
         result=compare_firmware("PowerEdge R570",[row],{},[package])[0]
         self.assertEqual(result["Catalog Version Candidate"],"1.10.5")
