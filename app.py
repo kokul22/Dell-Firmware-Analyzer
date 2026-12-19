@@ -29,6 +29,7 @@ evidence_upload=st.file_uploader("Optional: import operator-verified Dell Suppor
 if upload:
     with tempfile.TemporaryDirectory() as tmp:
         path=Path(tmp)/"upload.zip";path.write_bytes(upload.getvalue())
+        catalog_info={"status":"not run"}
         try:
             meta,rows,warnings=parse_tsr(path);a,b,c=st.columns(3);a.metric("Server model",meta.get("Model") or "Unknown");b.metric("Service Tag",meta.get("ServiceTag") or "Unknown");c.metric("Firmware records",len(rows))
             st.subheader("Server details");st.json({k:v for k,v in meta.items() if v});st.link_button("Open Dell Support", support_home_url("in"), help="Opens Dell Support in your browser. Sign in there if needed and enter the Service Tag manually. DFA does not send the Service Tag or handle your login.");st.caption("Dell portal lookup is operator-assisted. No password, OTP, browser session, or Service Tag is sent to DFA or an undocumented Dell endpoint.");st.subheader("Firmware inventory");df=pd.DataFrame(rows);st.dataframe(df,use_container_width=True,hide_index=True)
@@ -37,6 +38,7 @@ if upload:
                 try:
                     manifest,items=parse_catalog(cp)
                     recommendations=compare_firmware(str(meta.get("Model","")),rows,manifest,items)
+                    catalog_info={"status":"parsed","source":"Dell Lifecycle Controller Catalog","catalog_file":str(cp),"catalog_version":manifest.get("version",""),"catalog_components":len(items)}
                     if evidence_upload is not None:
                         try:
                             portal_evidence=load_dell_evidence(evidence_upload.getvalue())
@@ -49,11 +51,11 @@ if upload:
                     st.subheader("Catalog candidate assessment")
                     st.warning("A catalog match is a research result, not deployment approval. “Already Current” means the installed version matches the catalog entry; all update candidates still require applicability, prerequisites, release notes and deployment-path verification.")
                     st.dataframe(rdf,use_container_width=True,hide_index=True);st.download_button("Download recommendations CSV",_safe_dataframe(rdf).to_csv(index=False).encode("utf-8-sig"),file_name="dell_firmware_recommendations.csv",mime="text/csv")
-                except Exception as e:st.error(f"Catalog comparison failed: {e}")
-            else:st.info("No local catalog found. Use Download / refresh catalog or enter a local catalog path.")
+                except Exception as e:catalog_info={"status":"failed","error":str(e)};st.error(f"Catalog comparison failed: {e}")
+            else:catalog_info={"status":"not run","source":"Dell Lifecycle Controller Catalog"};st.info("No local catalog found. Use Download / refresh catalog or enter a local catalog path.")
             for w in warnings:st.warning(w)
             st.download_button("Download inventory CSV",_safe_dataframe(df).to_csv(index=False).encode("utf-8-sig"),file_name="dell_firmware_inventory.csv",mime="text/csv")
-            analysis_payload={"metadata":meta,"firmware_inventory":rows,"firmware_recommendations":rdf.to_dict(orient="records") if "rdf" in locals() else [],"warnings":warnings}
+            analysis_payload={"metadata":meta,"firmware_inventory":rows,"firmware_recommendations":rdf.to_dict(orient="records") if "rdf" in locals() else [],"catalog":catalog_info,"warnings":warnings}
             st.download_button("Download analysis JSON",json.dumps(analysis_payload,indent=2,ensure_ascii=False).encode("utf-8"),file_name="dell_firmware_analysis.json",mime="application/json")
         except Exception as e:st.error(f"TSR analysis failed: {e}")
 else:st.info("Upload a TSR ZIP to begin. This tool never flashes firmware.")

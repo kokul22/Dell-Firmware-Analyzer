@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest.mock import patch
 
 from openpyxl import load_workbook
 from main import analyze
@@ -129,6 +130,28 @@ class CLIPipelineTests(unittest.TestCase):
             self.assertEqual(payload["metadata"]["ServiceTag"], "SANITIZED")
             workbook = load_workbook(report, read_only=True)
             self.assertEqual(workbook.sheetnames, ["Server Summary", "Firmware Inventory", "Firmware Recommendations", "Parser Notes"])
+            workbook.close()
+
+    def test_provenance_is_exported_to_json_and_excel_recommendations(self):
+        with tempfile.TemporaryDirectory() as td:
+            root=Path(td);catalog=root/"catalog.xml";catalog.write_text("<Catalog/>",encoding="utf-8")
+            tsr=root/"synthetic.zip"
+            recommendation={"Component":"RAID.SL Firmware Inventory","Status":"Manual verification",
+                            "TSR Source":"redfish/FirmwareInventory/Installed-1/index.json",
+                            "TSR Related Hardware":"/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1",
+                            "TSR Hardware Identity Evidence":"[]","Catalog Source":"Dell Lifecycle Controller Catalog",
+                            "Catalog Version Field":"VendorVersion","Catalog Server Applicability":"R570"}
+            with patch("main.parse_tsr",return_value=({"Model":"PowerEdge R570"},[],[])), \
+                 patch("main.parse_catalog",return_value=({"version":"test-1"},[])), \
+                 patch("main.compare_firmware",return_value=[recommendation]):
+                report=analyze(tsr,root/"reports",catalog_path=catalog)
+            payload=json.loads((root/"reports"/"synthetic_analysis.json").read_text(encoding="utf-8"))
+            self.assertEqual(payload["firmware_recommendations"][0]["TSR Source"],recommendation["TSR Source"])
+            self.assertEqual(payload["catalog"]["source"],"Dell Lifecycle Controller Catalog")
+            workbook=load_workbook(report,read_only=True)
+            headers=[cell.value for cell in next(workbook["Firmware Recommendations"].iter_rows())]
+            self.assertIn("TSR Source",headers)
+            self.assertIn("Catalog Source",headers)
             workbook.close()
 
 

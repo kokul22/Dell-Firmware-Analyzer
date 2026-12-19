@@ -38,7 +38,17 @@ Open http://localhost:8501.
 ## Matching safety model
 DFA resolves Redfish RelatedItem links to hardware inventory where available, including Dell OEM NIC FQDD records. It extracts manufacturer, model, part number, and related-resource identity. Catalog candidates are filtered by supported server model and component family. Device-level components require an exact hardware-model or part-number text match; platform-level BIOS and iDRAC packages instead require explicit catalog applicability to the server model and the correct firmware family.
 
-A text match is still **not** proof of compatibility. Every result remains **Manual verification** until package applicability, exact device/revision, prerequisites, intermediate versions, release notes, and deployment path have been checked. Broad family-only candidates are counted but deliberately not presented as recommended packages. "Not found" is not proof no update exists. The tool never stages, installs, or flashes firmware.
+A narrow Broadcom 17G rule also uses Dell's published guidance: the installed version format and the package's `(Industry)` label must agree, the chipset must fit the catalog's named family (for example BCM57414 and 5741X), and the catalog must list the server model. See [Dell's 17G Broadcom firmware guidance](https://www.dell.com/support/kbdoc/en-us/000365648/poweredge-choosing-the-right-broadcom-firmware-update-for-17g-servers). It does not match Dell-customized and industry-standard packages across firmware families.
+
+Recommendation statuses have different meanings:
+
+- **Already Current**: the installed version text matches the catalog version for a matched component. No update link is shown.
+- **Manual verification** with a URL: a package candidate matched the hardware or platform and a newer version was found; verify revision, prerequisites, release notes, and update path before use.
+- **Manual verification** without a URL: inventory exists, but DFA could not establish an exact component match or classify the row safely. Broad candidates are counted but their links are withheld.
+- **Not found in catalog**: no package in the parsed catalog matched the server and component family. This does not prove that no update exists or that the component is current.
+- **Not applicable**: the TSR record is diagnostic, driver-pack, bootstrap, or service-tooling information, rather than an installed hardware firmware component.
+
+The recommendations include TSR source and related-hardware references, sanitized component identity evidence, Dell catalog source, package/version fields, and server applicability evidence. Duplicate BMC and Lifecycle Controller rows for the same iDRAC package are consolidated while retaining both inventory sources. A catalog match is still **not** proof of installation compatibility. DFA never stages, installs, or flashes firmware.
 
 ## Outputs and privacy
 CLI exports Excel and JSON; browser UI exports inventory/recommendation CSV files and a complete analysis JSON file. TSR files can contain service tags, serials, hostnames, and configuration. Do not commit TSR archives, catalogs, reports, or credentials.

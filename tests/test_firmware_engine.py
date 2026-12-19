@@ -23,6 +23,71 @@ class FirmwareMatchingTests(unittest.TestCase):
         candidate={"name":"NIC firmware","description":"Broadcom BCM957414-N225GI0S adapter"}
         self.assertTrue(_identity_match("NIC","Broadcom BCM57414","BCM957414-N225GI0S","Broadcom",candidate).startswith("Exact"))
 
+    def test_broadcom_17g_industry_family_match_uses_server_applicability(self):
+        row={"Inventory State":"Installed","Component":"NIC.Slot.Controller.0 Firmware Inventory","Version":"236.1.155.0",
+             "Hardware Identity":json.dumps([{"Manufacturer":"Broadcom","Model":"Broadcom BCM57414 2x25G OCP Ethernet NIC","PartNumber":"BCM957414-N225GI0S"}])}
+        package={"name":"Broadcom 5741X, 57502, 57608 Network Device Firmware (Industry) 23.8.1",
+                 "description":"Broadcom network controller firmware","component_type":"Firmware","category":"Network",
+                 "vendor_version":"238.1.191.0","package_id":"TEST1","path":"FOLDER/nic.exe","supported_systems":["R570"]}
+        result=compare_firmware("PowerEdge R570",[row],{},[package])[0]
+        self.assertEqual(result["Catalog Version Candidate"],"238.1.191.0")
+        self.assertIn("BCM57414",result["Identity Assessment"])
+        self.assertEqual(result["Status"],"Manual verification")
+        self.assertTrue(result["Download URL"].endswith("FOLDER/nic.exe"))
+
+    def test_broadcom_industry_identity_never_matches_dell_custom_package(self):
+        row={"Inventory State":"Installed","Component":"NIC.Slot.Controller.0 Firmware Inventory","Version":"236.1.155.0",
+             "Hardware Identity":json.dumps([{"Manufacturer":"Broadcom","Model":"Broadcom BCM57414 2x25G PCIe Ethernet NIC"}])}
+        package={"name":"Broadcom NetXtreme-E Network Device Firmware (Dell) 23.8.1",
+                 "description":"Broadcom network controller firmware","component_type":"Firmware","category":"Network",
+                 "vendor_version":"38.11.91.00","package_id":"TEST2","path":"FOLDER/wrong-nic.exe","supported_systems":["R570"]}
+        result=compare_firmware("PowerEdge R570",[row],{},[package])[0]
+        self.assertEqual(result["Status"],"Manual verification")
+        self.assertEqual(result["Download URL"],"")
+
+    def test_broadcom_17g_rule_does_not_apply_to_unlisted_server_generation(self):
+        row={"Inventory State":"Installed","Component":"NIC Firmware Inventory","Version":"236.1.155.0",
+             "Hardware Identity":json.dumps([{"Manufacturer":"Broadcom","Model":"Broadcom BCM57414 PCIe NIC"}])}
+        package={"name":"Broadcom 5741X Network Device Firmware (Industry)","component_type":"Firmware",
+                 "category":"Network","vendor_version":"238.1.191.0","path":"FOLDER/nic.exe","supported_systems":["R750"]}
+        result=compare_firmware("PowerEdge R750",[row],{},[package])[0]
+        self.assertEqual(result["Status"],"Manual verification")
+        self.assertEqual(result["Download URL"],"")
+
+    def test_idrac_and_bmc_duplicate_package_is_consolidated(self):
+        rows=[{"Inventory State":"Installed","Component":"BMC Firmware Inventory","Version":"1.30.40.51","Hardware Identity":"[]","Source":"redfish/BMC.json"},
+              {"Inventory State":"Installed","Component":"Lifecycle Controller Firmware Inventory","Version":"1.30.40.51","Hardware Identity":"[]","Source":"redfish/LC.json"}]
+        package={"name":"iDRAC with Lifecycle Controller 1.30.65.51","component_type":"Firmware",
+                 "category":"iDRAC with Lifecycle Controller","vendor_version":"1.30.65.51","package_id":"IDRAC1",
+                 "path":"FOLDER/idrac.exe","supported_systems":["R570"]}
+        result=compare_firmware("PowerEdge R570",rows,{},[package])
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]["Component"],"iDRAC/BMC Firmware Inventory")
+        self.assertEqual(result[0]["Duplicate Inventory Records Consolidated"],2)
+        self.assertIn("redfish/BMC.json",result[0]["TSR Source"])
+        self.assertIn("redfish/LC.json",result[0]["TSR Source"])
+
+    def test_recommendation_includes_sanitized_tsr_and_catalog_provenance(self):
+        row={"Inventory State":"Installed","Component":"RAID.SL Firmware Inventory","Version":"8.14.0.0.18-14",
+             "Hardware Identity":json.dumps([{"Manufacturer":"DELL","Model":"PERC H965i Front","SerialNumber":"SECRET-SERIAL"}]),
+             "Source":"redfish/FirmwareInventory/Installed-1/index.json","Related Hardware":"/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1"}
+        package={"name":"PERC H965i Front Controller firmware","description":"PERC H965i Front","component_type":"Firmware",
+                 "category":"Storage","vendor_version":"8.19.0.0.18-65","package_id":"PERC1","release_id":"PERC1",
+                 "path":"FOLDER/perc.exe","supported_systems":["PowerEdge R570"]}
+        result=compare_firmware("PowerEdge R570",[row],{},[package])[0]
+        self.assertEqual(result["TSR Source"],row["Source"])
+        self.assertEqual(result["TSR Related Hardware"],row["Related Hardware"])
+        self.assertNotIn("SECRET-SERIAL",result["TSR Hardware Identity Evidence"])
+        self.assertEqual(result["Catalog Source"],"Dell Lifecycle Controller Catalog")
+        self.assertEqual(result["Catalog Server Applicability"],"PowerEdge R570")
+        self.assertEqual(result["Catalog Version Field"],"VendorVersion")
+
+    def test_non_firmware_inventory_entries_are_not_applicable(self):
+        row={"Inventory State":"Installed","Component":"Diagnostics, version 4303A57 Firmware Inventory","Version":"4303A57"}
+        result=compare_firmware("PowerEdge R570",[row],{},[])[0]
+        self.assertEqual(result["Status"],"Not applicable")
+        self.assertEqual(result["Download URL"],"")
+
     def test_version_comparison_supports_numeric_dell_suffix(self):
         self.assertEqual(_ver("1.2.3"),(1,2,3))
         self.assertEqual(_ver("8.14.0.0.18-14"),(8,14,0,0,18,14))

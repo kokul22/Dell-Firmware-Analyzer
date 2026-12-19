@@ -68,7 +68,9 @@ Check these workbook sheets:
 - `Firmware Recommendations`
 - `Parser Notes`
 
-Compare the inventory against the server's iDRAC inventory. Pay particular attention to BIOS, iDRAC, PERC, NICs, drives, and any devices whose TSR RelatedItem identity is incomplete. A missing or ambiguous identity should remain unverified rather than receiving a guessed firmware match.
+The recommendation sheet includes TSR source and related-resource references, sanitized hardware identity evidence, Dell catalog source and version field, and the supported-server evidence used for the match. BMC/Lifecycle Controller rows that resolve to the same iDRAC package appear as one recommendation with both inventory sources retained.
+
+Compare the inventory against the server's iDRAC inventory. Pay particular attention to BIOS, iDRAC, PERC, Broadcom NICs, drives, and any devices whose TSR RelatedItem identity is incomplete. Confirm the Broadcom version format selects the correct Dell or Industry package family. A missing or ambiguous identity should remain unverified rather than receiving a guessed firmware match. `Already Current` applies only to a matched catalog entry; `Not found in catalog` is not evidence that a component is up to date.
 
 Confirm that the Excel and JSON files contain the expected local data. Keep these outputs private because they can include Service Tags, serial numbers, hostnames, and hardware inventory.
 

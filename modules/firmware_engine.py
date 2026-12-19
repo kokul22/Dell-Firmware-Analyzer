@@ -4,6 +4,7 @@ from datetime import datetime,timezone
 from pathlib import Path
 DEFAULT_CATALOG_URL="https://downloads.dell.com/catalog/Catalog.xml.gz"
 DEFAULT_DOWNLOAD_BASE="https://downloads.dell.com/"
+BROADCOM_17G_GUIDANCE_URL="https://www.dell.com/support/kbdoc/en-us/000365648/poweredge-choosing-the-right-broadcom-firmware-update-for-17g-servers"
 MAX_CATALOG_BYTES=600*1024*1024
 MAX_CATALOG_UNCOMPRESSED_BYTES=2*1024*1024*1024
 
@@ -49,6 +50,7 @@ def download_catalog(url=DEFAULT_CATALOG_URL,cache_dir="catalogs",force=False):
                 f.write(b)
         with gzip.open(tmp,"rb") as g:g.read(1024)
         tmp.replace(target)
+        target.with_suffix(target.suffix+".json").write_text(json.dumps({"catalog_file":target.name,"downloaded_utc":datetime.now(timezone.utc).isoformat()},indent=2),encoding="utf-8")
     except Exception:
         tmp.unlink(missing_ok=True);raise
     return target
@@ -106,6 +108,27 @@ def _is_firmware_package(candidate):
 def _candidate_version(candidate):
     """Return Dell's version field, preferring vendor version when present."""
     return str(candidate.get("vendor_version") or candidate.get("dell_version") or "").strip()
+def _candidate_version_field(candidate):
+    return "VendorVersion" if candidate.get("vendor_version") else "DellVersion"
+def _broadcom_17g_identity(model,manufacturer,candidate,installed_version,server_model=""):
+    """Match supported 17G BCM5741x inventory to an Industry DUP.
+
+    Dell's 17G guidance distinguishes Industry from Dell-customized Broadcom
+    firmware by package title and version shape. Do not use this chipset-family
+    match unless both identify the Industry firmware family.
+    """
+    if "broadcom" not in str(manufacturer).lower():return None
+    if not re.search(r"\bR(?:470|570|670|770|5715|6715|6725|7715|7725)\b",str(server_model),re.I):return None
+    text=" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category"))
+    if not re.search(r"\(\s*industry\s*\)",text,re.I):return None
+    if not re.fullmatch(r"\d{3}\.\d\.\d{3}\.\d+",str(installed_version).strip()):return None
+    chipsets=re.findall(r"\b(?:BCM)?(57\d{3,4})\b",str(model),re.I)
+    package_families=re.findall(r"\b(57\d{2})X\b",text,re.I)
+    for chip in chipsets:
+        for family in package_families:
+            if len(chip)==len(family)+1 and chip.startswith(family):
+                return f"Broadcom BCM{chip} to Industry package family {family}X; Dell 17G guidance"
+    return None
 def _date(s):
     """Return a UTC-aware timestamp so mixed catalog date formats sort safely."""
     try:
@@ -125,14 +148,60 @@ def _ver(s):
 def _url(base,path):
     if path.startswith(("http://","https://")):return path
     return "https://"+base.strip("/")+"/"+path.lstrip("/") if not base.startswith("http") else base.rstrip("/")+"/"+path.lstrip("/")
-def _identity_match(component,model,part,manufacturer,candidate):
+def _identity_match(component,model,part,manufacturer,candidate,installed_version="",server_model=""):
     text=" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category")).lower()
     model_display=model.strip()
     model=model_display.lower();part=part.strip().lower();manufacturer=manufacturer.strip().lower()
     if part and len(part)>=5 and re.search(r"(?<![a-z0-9])"+re.escape(part)+r"(?![a-z0-9])",text):return "Exact part-number text match: "+part.upper()
     if model and len(model)>=6 and re.search(r"(?<![a-z0-9])"+re.escape(model)+r"(?![a-z0-9])",text):return "Exact hardware-model text match: "+model_display
+    broadcom_proof=_broadcom_17g_identity(model_display,manufacturer,candidate,installed_version,server_model)
+    if broadcom_proof:return broadcom_proof
     # Never infer identity from manufacturer or broad family alone.
     return "Not established"
+def _tsr_provenance(row):
+    try:raw=json.loads(row.get("Hardware Identity") or "[]")
+    except (TypeError,ValueError):raw=[]
+    allowed=("Manufacturer","Model","PartNumber","Revision","ProductName","FQDD","Resource URI","Identity Type")
+    evidence=[]
+    for item in raw if isinstance(raw,list) else []:
+        if not isinstance(item,dict):continue
+        safe={k:str(item.get(k) or "") for k in allowed if item.get(k)}
+        if safe and safe not in evidence:evidence.append(safe)
+    return {"TSR Source":str(row.get("Source","")),
+            "TSR Related Hardware":str(row.get("Related Hardware","")),
+            "TSR Hardware Identity Evidence":json.dumps(evidence,ensure_ascii=False,separators=(",",":")),
+            "Inventory Components":str(row.get("Component",""))}
+def _catalog_applicability_evidence(candidate,model):
+    target=re.sub(r"\s+"," ",str(model or "").lower().strip())
+    aliases=[target]+re.findall(r"\b(?:r|t|mx|xe)\d{3,4}[a-z0-9-]*\b",target)
+    matches=[]
+    for supported in candidate.get("supported_systems",[]):
+        normalized=re.sub(r"\s+"," ",str(supported).lower().strip())
+        if any(alias and re.search(r"(?<![a-z0-9])"+re.escape(alias)+r"(?![a-z0-9])",normalized) for alias in aliases):
+            if supported not in matches:matches.append(supported)
+    return "; ".join(matches)
+def _merge_idrac_recommendations(rows):
+    result=[];indexes={}
+    for item in rows:
+        package_key=item.get("Package ID") or item.get("Release ID") or item.get("Download URL")
+        if item.get("Family")!="iDRAC" or not package_key:
+            result.append(item);continue
+        key=(package_key,item.get("Catalog Version Candidate"),item.get("Installed Version"),item.get("Status"),item.get("Download URL"))
+        if key not in indexes:
+            indexes[key]=len(result);result.append(item);continue
+        existing=result[indexes[key]]
+        for field in ("Inventory Components","TSR Source","TSR Related Hardware"):
+            values=list(dict.fromkeys(x for x in (existing.get(field,""),item.get(field,"")) if x))
+            existing[field]="; ".join(values)
+        try:a=json.loads(existing.get("TSR Hardware Identity Evidence") or "[]")
+        except ValueError:a=[]
+        try:b=json.loads(item.get("TSR Hardware Identity Evidence") or "[]")
+        except ValueError:b=[]
+        evidence={json.dumps(x,sort_keys=True):x for x in a+b}
+        existing["TSR Hardware Identity Evidence"]=json.dumps(list(evidence.values()),ensure_ascii=False,separators=(",",":"))
+        existing["Component"]="iDRAC/BMC Firmware Inventory"
+        existing["Duplicate Inventory Records Consolidated"]=int(existing.get("Duplicate Inventory Records Consolidated",1))+1
+    return result
 def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
     """Compare Installed TSR rows with server-applicable catalog packages.
 
@@ -147,14 +216,16 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         key=(row.get("Component"),row.get("Version"),row.get("Software ID"),row.get("Related Hardware"))
         if key in seen:continue
         seen.add(key)
-        comp=str(row.get("Component","Unknown"));family=_family(comp)
+        comp=str(row.get("Component","Unknown"));family=_family(comp);provenance=_tsr_provenance(row)
         if re.search(r"service module installer|driver pack|diagnostics|bootstrap os",comp,re.I):
             family=None
         if not family:
-            out.append({"Component":comp,"Installed Version":row.get("Version",""),"Hardware Model":row.get("Hardware Model",""),"Status":"Manual verification","Identity Assessment":"Not established","Version Assessment":"Not assessed","Reason":"Component family could not be classified."})
+            reason="Inventory entry is diagnostic, OS software, or service tooling rather than a firmware-update candidate." if re.search(r"service module installer|driver pack|diagnostics|bootstrap os",comp,re.I) else "Component family could not be classified."
+            out.append({"Component":comp,"Inventory Components":comp,"Installed Version":row.get("Version",""),"Family":"","Hardware Manufacturer":row.get("Hardware Manufacturer",""),"Hardware Model":row.get("Hardware Model",""),"Hardware Part Number":row.get("Hardware Part Number",""),"Potential Catalog Candidates":0,"Catalog Version Candidate":"","Status":"Not applicable" if reason.startswith("Inventory entry") else "Manual verification","Identity Assessment":"Not established","Version Assessment":"Not assessed","Reason":reason,"Download URL":"","Package":"","Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),**provenance})
             continue
         try:identity=json.loads(row.get("Hardware Identity") or "[]")
         except (TypeError,ValueError):identity=[]
+        installed=str(row.get("Version"," ")).strip()
         device_models=list(dict.fromkeys(x.get("Model","") for x in identity if x.get("Model")))
         part_numbers=list(dict.fromkeys(x.get("PartNumber","") for x in identity if x.get("PartNumber")))
         manufacturers=list(dict.fromkeys(x.get("Manufacturer","") for x in identity if x.get("Manufacturer")))
@@ -166,21 +237,20 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         broad=[x for x in model_rows if x.get("path") and _candidate_version(x) and
                _is_firmware_package(x) and
                (candidate_family(x)==family or (candidate_family(x) is None and family not in ("BIOS","iDRAC","TPM") and any(
-                   _identity_match(comp,m,p,man,x).startswith("Exact")
+                   _identity_match(comp,m,p,man,x,installed,model).startswith(("Exact","Broadcom BCM"))
                    for m in device_models for p in (part_numbers or [""])
                    for man in (manufacturers or [""])))) ]
         exact=[]
         for candidate in broad:
-            proof=next((_identity_match(comp,m,p,man,candidate) for m in device_models for p in (part_numbers or [""]) for man in (manufacturers or [""]) if _identity_match(comp,m,p,man,candidate).startswith("Exact")),None)
+            proof=next((_identity_match(comp,m,p,man,candidate,installed,model) for m in device_models for p in (part_numbers or [""]) for man in (manufacturers or [""]) if _identity_match(comp,m,p,man,candidate,installed,model).startswith(("Exact","Broadcom BCM"))),None)
             # BIOS and iDRAC packages are platform firmware: a catalog package
             # explicitly supporting this server model is the relevant identity.
             if proof:exact.append((candidate,proof))
             elif family in ("BIOS","iDRAC") and model and _model_supported(candidate,model):
                 exact.append((candidate,"Server model + component-family applicability match"))
         if not exact:
-            out.append({"Component":comp,"Installed Version":row.get("Version",""),"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":"","Identity Assessment":"Not established","Version Assessment":"Not assessed","Status":"Manual verification" if broad else "Not found in catalog","Reason":"No exact hardware identity match was established. BIOS/iDRAC require a catalog package explicitly supporting this server model; broad family matches are withheld.","Download URL":"","Package":""})
+            out.append({"Component":comp,"Inventory Components":comp,"Installed Version":row.get("Version",""),"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":"","Identity Assessment":"Not established","Version Assessment":"Not assessed","Status":"Manual verification" if broad else "Not found in catalog","Reason":"Dell catalog candidates exist for this server and component family, but exact hardware applicability was not established; no download URL is shown." if broad else "No package for this component family was found in the server-applicable Dell catalog.","Download URL":"","Package":"","Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),**provenance})
             continue
-        installed=str(row.get("Version","")).strip()
         # Prefer the highest parseable vendor version, not simply the newest
         # release date. If versions are opaque, retain newest-date ordering.
         def candidate_order(pair):
@@ -215,7 +285,12 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
             status="Manual verification"
             reason="Hardware identity matched, but firmware version formats cannot be safely compared. Verify the release notes and installed version manually."
             download_url=_url(base,best.get("path","")) if installed.lower()!=candidate_version.lower() else ""
-        out.append({"Component":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":candidate_version,"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id","")})
-    return out
+        out.append({"Component":comp,"Inventory Components":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":candidate_version,"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id",""),"Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),"Catalog Component Type":best.get("component_type",""),"Catalog Category":best.get("category",""),"Catalog Version Field":_candidate_version_field(best),"Catalog Server Applicability":_catalog_applicability_evidence(best,model),"Identity Evidence Reference":BROADCOM_17G_GUIDANCE_URL if proof.startswith("Broadcom BCM") else "",**provenance})
+    return _merge_idrac_recommendations(out)
 def save_catalog_metadata(path,manifest,count):
-    p=Path(path);p.with_suffix(p.suffix+".json").write_text(json.dumps({"catalog_file":p.name,"downloaded_utc":datetime.now(timezone.utc).isoformat(),"catalog_version":manifest.get("version",""),"base_location":manifest.get("baseLocation",""),"software_components":count},indent=2),encoding="utf-8")
+    p=Path(path);metadata_path=p.with_suffix(p.suffix+".json")
+    try:metadata=json.loads(metadata_path.read_text(encoding="utf-8"))
+    except (OSError,ValueError):metadata={}
+    metadata.update({"catalog_file":p.name,"downloaded_utc":metadata.get("downloaded_utc",""),"processed_utc":datetime.now(timezone.utc).isoformat(),"catalog_version":manifest.get("version",""),"base_location":manifest.get("baseLocation",""),"software_components":count})
+    metadata_path.write_text(json.dumps(metadata,indent=2),encoding="utf-8")
+    return metadata
