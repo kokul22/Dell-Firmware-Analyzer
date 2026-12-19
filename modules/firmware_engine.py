@@ -76,7 +76,7 @@ def _model_supported(item,model):
     target=re.sub(r"\s+"," ",model.lower().strip())
     aliases=[target]+re.findall(r"\b(?:r|t|mx|xe)\d{3,4}[a-z0-9-]*\b",target)
     return any(re.search(r"(?<![a-z0-9])"+re.escape(a)+r"(?![a-z0-9])",re.sub(r"\s+"," ",s.lower())) for s in item.get("supported_systems",[]) for a in aliases if a)
-FAMILIES={"BIOS":(r"\bbios\b",),"iDRAC":(r"\bidrac\b","remote access controller",r"\bbmc\b","lifecycle controller"),"PERC/RAID":(r"\bperc\b",r"\braid\b","raid controller"),"NIC/Network":(r"\bnic\b","network adapter","ethernet","network controller"),"Backplane":("backplane","expander"),"CPLD/FPGA":(r"\bcpld\b",r"\bfpga\b"),"Drive":(r"\bdrive\b","hard drive","solid state",r"\bssd\b",r"\bhdd\b"),"Power Supply":(r"\bpower supply\b",r"\bpsu\b"),"TPM":(r"\btpm\b",)}
+FAMILIES={"BIOS":(r"\bbios\b",),"iDRAC":(r"\bidrac\b","remote access controller",r"\bbmc\b","lifecycle controller"),"PERC/RAID":(r"\bperc\b",r"\braid\b","raid controller"),"SAS HBA":(r"\bhba\b","sas non-raid"),"Fibre Channel":("fibre channel",r"\bfibre\b"),"NIC/Network":(r"\bnic\b","network adapter","ethernet","network controller"),"Backplane":("backplane","expander"),"CPLD/FPGA":(r"\bcpld\b",r"\bfpga\b"),"Drive":(r"\bdrive\b","hard drive","solid state",r"\bssd\b",r"\bhdd\b",r"\bnvme\b"),"BOSS":(r"\bboss\b",),"Accelerator":(r"\baccelerator\b",r"\bgpu\b"),"Power Supply":(r"\bpower supply\b",r"\bpsu\b"),"TPM":(r"\btpm\b",)}
 def _family(text):
     if re.search(r"\b(?:disk|drive)[. ]+(?:bay[. ]*)?\d+\b",text,re.I):return "Drive"
     for fam,pats in FAMILIES.items():
@@ -92,6 +92,16 @@ def _catalog_family(candidate):
     if re.search(r"\b(idrac service module|ism)\b",n): return None
     if "drivers for os deployment" in category or "driver pack" in n: return None
     if "diagnostic" in category or "diagnostic" in n: return None
+    # Dell's Lifecycle Catalog uses interface/component categories for many
+    # storage and adapter DUPs instead of putting the component family in the
+    # package title. Interpret those category labels before the looser title
+    # heuristics so supported packages are discoverable across server models.
+    if category in ("sas drive","serial ata","express flash pcie ssd"): return "Drive"
+    if category=="sas raid": return "PERC/RAID"
+    if category=="sas non-raid": return "SAS HBA"
+    if category=="fibre channel": return "Fibre Channel"
+    if category=="boss": return "BOSS"
+    if category in ("accelerators","accelerator"): return "Accelerator"
     if "trusted platform module" in n or re.search(r"\btpm\b",category): return "TPM"
     if category=="bios" or component_type=="bios" or re.match(r"^dell server poweredge bios\b",n): return "BIOS"
     if "idrac with lifecycle controller" in category or re.match(r"^idrac(?:\s|$)",n) or "remote access controller firmware" in n: return "iDRAC"
@@ -153,6 +163,13 @@ def _identity_match(component,model,part,manufacturer,candidate,installed_versio
     text=" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category")).lower()
     model_display=model.strip()
     model=model_display.lower();part=part.strip().lower();manufacturer=manufacturer.strip().lower()
+    # Dell's FQDD model marker identifies the physical backplane design even
+    # when the inventory omits a marketing model or part number.
+    if _family(component)=="Backplane":
+        passive=bool(re.search(r"\bbp[_ .-]*psv\b",model))
+        expander=bool(re.search(r"\bbp[_ .-]*exp\b",model))
+        if passive and re.search(r"\bpassive\b",text):return "Exact passive backplane FQDD identity match"
+        if expander and re.search(r"\bexpander\b",text):return "Exact expander backplane FQDD identity match"
     if part and len(part)>=5 and re.search(r"(?<![a-z0-9])"+re.escape(part)+r"(?![a-z0-9])",text):return "Exact part-number text match: "+part.upper()
     if model and len(model)>=6 and re.search(r"(?<![a-z0-9])"+re.escape(model)+r"(?![a-z0-9])",text):return "Exact hardware-model text match: "+model_display
     # TSRs often add a slot/location suffix that Dell omits from the package
@@ -276,6 +293,11 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
             if proof:exact.append((candidate,proof))
             elif family in ("BIOS","iDRAC","TPM") and model and _model_supported(candidate,model):
                 exact.append((candidate,"Server model + component-family applicability match"))
+            elif family=="Backplane" and len(broad)==1 and model and _model_supported(candidate,model):
+                # Some Redfish/CIM inventories expose only a generic backplane
+                # FQDD. Offer a sole Dell-listed server/family package as a
+                # manual candidate, while naming the missing subtype check.
+                exact.append((candidate,"Server model + unique backplane-family package; verify physical subtype"))
         if not exact:
             out.append({"Component":comp,"Inventory Components":comp,"Installed Version":row.get("Version",""),"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":"","Identity Assessment":"Not established","Version Assessment":"Not assessed","Status":"Manual verification" if broad else "Not found in catalog","Reason":"Dell catalog candidates exist for this server and component family, but exact hardware applicability was not established; no download URL is shown." if broad else "No package for this component family was found in the server-applicable Dell catalog.","Download URL":"","Package":"","Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),**provenance})
             continue
@@ -301,7 +323,7 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         elif iv is not None and cv is not None and cv>iv:
             va="Catalog version numerically newer"
             status="Manual verification"
-            reason="A newer catalog candidate was found for the matched hardware. Validate supported-system applicability, prerequisites, minimum intermediate versions, release notes and deployment path before any change."
+            reason=("Dell lists one backplane-family package for this server, but the TSR does not identify the physical backplane subtype. Confirm the installed subtype, prerequisites, release notes and deployment path before using this candidate." if proof.startswith("Server model + unique backplane-family") else "A newer catalog candidate was found for the matched hardware. Validate supported-system applicability, prerequisites, minimum intermediate versions, release notes and deployment path before any change.")
             download_url=_url(base,best.get("path",""))
         elif iv is not None and cv is not None and cv<iv:
             va="Installed version is newer than catalog entry"

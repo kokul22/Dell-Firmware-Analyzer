@@ -41,6 +41,43 @@ class FirmwareMatchingTests(unittest.TestCase):
         self.assertEqual(_family("Disk 0 in Backplane 1 of RAID Controller in SL 5"),"Drive")
         self.assertEqual(_family("Power Supply.Slot.1"),"Power Supply")
 
+    def test_dell_catalog_interface_categories_map_to_firmware_families(self):
+        from modules.firmware_engine import _catalog_family
+        for category in ("SAS Drive","Serial ATA","Express Flash PCIe SSD"):
+            self.assertEqual(_catalog_family({"name":"Firmware package","category":category}),"Drive")
+        self.assertEqual(_catalog_family({"name":"RAID firmware","category":"SAS RAID"}),"PERC/RAID")
+        self.assertEqual(_catalog_family({"name":"Adapter firmware","category":"SAS Non-RAID"}),"SAS HBA")
+        self.assertEqual(_catalog_family({"name":"Adapter firmware","category":"Fibre Channel"}),"Fibre Channel")
+        self.assertEqual(_catalog_family({"name":"BOSS firmware","category":"BOSS"}),"BOSS")
+
+    def test_passive_backplane_fqdd_selects_only_passive_backplane_package(self):
+        row={"Inventory State":"Installed","Component":"Backplane.Firmware Firmware Inventory","Version":"1.50",
+             "Hardware Identity":json.dumps([{"Manufacturer":"DELL","Model":"BP_PSV 0:1"}])}
+        passive={"name":"Passive Backplane Firmware for 17th Generation PowerEdge 2U Servers","component_type":"Firmware",
+                 "category":"Firmware","vendor_version":"1.92","path":"FOLDER/passive.exe","supported_systems":["R570"]}
+        expander={"name":"SAS Expander Backplane Firmware for 17th Generation PowerEdge Servers","component_type":"Firmware",
+                  "category":"Firmware","vendor_version":"1.22","path":"FOLDER/expander.exe","supported_systems":["R570"]}
+        result=compare_firmware("PowerEdge R570",[row],{},[passive,expander])[0]
+        self.assertEqual(result["Status"],"Manual verification")
+        self.assertIn("passive backplane",result["Identity Assessment"].lower())
+        self.assertTrue(result["Download URL"].endswith("FOLDER/passive.exe"))
+
+    def test_unique_server_backplane_candidate_is_linked_but_ambiguous_candidates_are_not(self):
+        row={"Inventory State":"Installed","Component":"Backplane 1","Version":"7.10",
+             "Hardware Identity":json.dumps([{"Model":"Backplane 1","FQDD":"RAID.Backplane.Firmware.1"}])}
+        package={"name":"Non-Expander Storage Backplane Firmware","component_type":"Firmware",
+                 "category":"Firmware","vendor_version":"7.20","path":"FOLDER/backplane.exe",
+                 "supported_systems":["R660xs"]}
+        result=compare_firmware("PowerEdge R660xs",[row],{},[package])[0]
+        self.assertEqual(result["Status"],"Manual verification")
+        self.assertIn("verify physical subtype",result["Identity Assessment"])
+        self.assertIn("does not identify the physical backplane subtype",result["Reason"])
+        self.assertTrue(result["Download URL"].endswith("FOLDER/backplane.exe"))
+        alternate=dict(package,name="SAS Expander Backplane Firmware",path="FOLDER/expander.exe")
+        ambiguous=compare_firmware("PowerEdge R660xs",[row],{},[package,alternate])[0]
+        self.assertEqual(ambiguous["Status"],"Manual verification")
+        self.assertEqual(ambiguous["Download URL"],"")
+
     def test_broadcom_17g_industry_family_match_uses_server_applicability(self):
         row={"Inventory State":"Installed","Component":"NIC.Slot.Controller.0 Firmware Inventory","Version":"236.1.155.0",
              "Hardware Identity":json.dumps([{"Manufacturer":"Broadcom","Model":"Broadcom BCM57414 2x25G OCP Ethernet NIC","PartNumber":"BCM957414-N225GI0S"}])}
