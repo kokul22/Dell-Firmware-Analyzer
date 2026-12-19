@@ -28,28 +28,34 @@ def _official_dell_url(value: str, field: str) -> str:
 
 
 def load_dell_evidence(source) -> list[dict]:
-    """Load a small JSON evidence file or mapping/list; validate provenance."""
-    if isinstance(source, (str, Path)):
-        path = Path(source)
-        if path.stat().st_size > MAX_EVIDENCE_BYTES:
+    """Load a bounded JSON file, JSON text/bytes, or a mapping."""
+    if isinstance(source, Path):
+        if source.stat().st_size > MAX_EVIDENCE_BYTES:
             raise ValueError("Dell evidence file exceeds 1 MB limit")
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = json.loads(source.read_text(encoding="utf-8"))
+    elif isinstance(source, str):
+        encoded = source.encode("utf-8")
+        if len(encoded) > MAX_EVIDENCE_BYTES:
+            raise ValueError("Dell evidence exceeds 1 MB limit")
+        try:
+            payload = json.loads(source)
+        except json.JSONDecodeError:
+            path = Path(source)
+            if not path.is_file():
+                raise ValueError("Dell evidence string must be JSON text or an existing file path")
+            if path.stat().st_size > MAX_EVIDENCE_BYTES:
+                raise ValueError("Dell evidence file exceeds 1 MB limit")
+            payload = json.loads(path.read_text(encoding="utf-8"))
     elif isinstance(source, bytes):
         if len(source) > MAX_EVIDENCE_BYTES:
             raise ValueError("Dell evidence file exceeds 1 MB limit")
         payload = json.loads(source.decode("utf-8-sig"))
-    elif isinstance(source, str):
-        payload = json.loads(source)
     else:
         payload = source
 
-    if isinstance(payload, dict):
-        if payload.get("schema_version") != 1:
-            raise ValueError("Dell evidence schema_version must be 1")
-        records = payload.get("evidence")
-    else:
-        raise ValueError("Dell evidence must be a JSON object")
-
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        raise ValueError("Dell evidence schema_version must be 1")
+    records = payload.get("evidence")
     if not isinstance(records, list):
         raise ValueError("Dell evidence must contain an evidence array")
 
@@ -58,19 +64,31 @@ def load_dell_evidence(source) -> list[dict]:
         if not isinstance(item, dict):
             raise ValueError(f"Evidence entry {index + 1} must be an object")
         component = str(item.get("component", "")).strip()
+        installed_version = str(item.get("installed_version", "")).strip()
+        hardware_model = str(item.get("hardware_model", "")).strip()
+        hardware_part_number = str(item.get("hardware_part_number", "")).strip()
+        supported_systems = item.get("supported_systems", [])
         if not component:
             raise ValueError(f"Evidence entry {index + 1} is missing component")
+        if not installed_version:
+            raise ValueError(f"Evidence entry {index + 1} is missing installed_version")
+        if not isinstance(supported_systems, list) or any(not isinstance(x, str) for x in supported_systems):
+            raise ValueError(f"Evidence entry {index + 1} supported_systems must be an array of strings")
+        if not (hardware_model or hardware_part_number or supported_systems):
+            raise ValueError(
+                f"Evidence entry {index + 1} needs hardware_model, hardware_part_number, or supported_systems"
+            )
         normalized.append({
             "component": component,
-            "hardware_model": str(item.get("hardware_model", "")).strip(),
-            "hardware_part_number": str(item.get("hardware_part_number", "")).strip(),
-            "installed_version": str(item.get("installed_version", "")).strip(),
+            "hardware_model": hardware_model,
+            "hardware_part_number": hardware_part_number,
+            "installed_version": installed_version,
             "package_name": str(item.get("package_name", "")).strip(),
             "package_version": str(item.get("package_version", "")).strip(),
             "release_date": str(item.get("release_date", "")).strip(),
             "package_id": str(item.get("package_id", "")).strip(),
             "release_id": str(item.get("release_id", "")).strip(),
-            "supported_systems": [str(x).strip() for x in item.get("supported_systems", []) if str(x).strip()],
+            "supported_systems": [x.strip() for x in supported_systems if x.strip()],
             "prerequisites": str(item.get("prerequisites", "")).strip(),
             "release_notes_url": _official_dell_url(item.get("release_notes_url", ""), "release_notes_url"),
             "download_url": _official_dell_url(item.get("download_url", ""), "download_url"),
@@ -94,7 +112,7 @@ def attach_dell_evidence(recommendations: list[dict], evidence: list[dict], serv
         for item in evidence:
             if " ".join(item["component"].lower().split()) != component:
                 continue
-            if item["installed_version"] and item["installed_version"] != installed:
+            if item["installed_version"] != installed:
                 continue
             if item["hardware_model"] and item["hardware_model"].lower() != row_model:
                 continue
