@@ -11,7 +11,7 @@ from modules.tsr_parser import parse_tsr
 
 
 class TSRParserTests(unittest.TestCase):
-    def _make_tsr(self, include_firmware=True, prepend_unrelated_zip=False):
+    def _make_tsr(self, include_firmware=True, prepend_unrelated_zip=False, unrelated_entry_count=1):
         redfish = io.BytesIO()
         with tarfile.open(fileobj=redfish, mode="w:gz") as tf:
             objects = {
@@ -42,7 +42,8 @@ class TSRParserTests(unittest.TestCase):
             if prepend_unrelated_zip:
                 unrelated = io.BytesIO()
                 with zipfile.ZipFile(unrelated, "w", zipfile.ZIP_DEFLATED) as junk:
-                    junk.writestr("readme.txt", "not a TSR archive")
+                    for index in range(unrelated_entry_count):
+                        junk.writestr(f"readme-{index}.txt", "not a TSR archive")
                 z.writestr("unrelated.zip", unrelated.getvalue())
             z.writestr("sample_tsr.zip", inner.getvalue())
         return outer.getvalue()
@@ -68,6 +69,18 @@ class TSRParserTests(unittest.TestCase):
         self.assertEqual(metadata["Model"], "PowerEdge R570")
         self.assertEqual(len(rows), 1)
         self.assertEqual(warnings, [])
+
+    def test_skips_nested_zip_exceeding_entry_limit_and_continues(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "sample.zip"
+            path.write_bytes(self._make_tsr(
+                prepend_unrelated_zip=True, unrelated_entry_count=3
+            ))
+            with patch("modules.tsr_parser.MAX_ZIP_ENTRIES", 2):
+                metadata, rows, warnings = parse_tsr(path)
+        self.assertEqual(metadata["Model"], "PowerEdge R570")
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(any("Skipped nested archive unrelated.zip" in w for w in warnings))
 
     def test_missing_firmware_inventory_returns_warning(self):
         with tempfile.TemporaryDirectory() as td:
