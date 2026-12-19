@@ -18,7 +18,7 @@ class TSRParserTests(unittest.TestCase):
                 "redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1/index.json": {
                     "@odata.id": "/redfish/v1/Systems/System.Embedded.1/Storage/RAID.Integrated.1-1",
                     "Id": "RAID.Integrated.1-1", "Name": "PERC H965i Front",
-                    "Manufacturer": "Dell", "Model": "PERC H965i Front"
+                    "Manufacturer": "Dell", "Model": "PERC H965i Front", "FQDD": "RAID.Integrated.1-1"
                 },
                 "redfish/v1/UpdateService/FirmwareInventory/Installed-1/index.json": {
                     "Id": "Installed-1", "Name": "RAID.SL Firmware Inventory",
@@ -37,6 +37,11 @@ class TSRParserTests(unittest.TestCase):
                 "Model": "PowerEdge R570", "ServiceTag": "SANITIZED"
             }))
             z.writestr("tsr/hardware/sysinfo/inventory/redfishidracwalk.tar.gz", redfish.getvalue())
+            z.writestr("tsr/hardware/sysinfo/inventory/sysinfo_DCIM_View.xml", """<CIM><INSTANCE CLASSNAME="DCIM_StorageView">
+              <PROPERTY NAME="FQDD"><VALUE>RAID.Integrated.1-1</VALUE></PROPERTY>
+              <PROPERTY NAME="PartNumber"><VALUE>0ABC12</VALUE></PROPERTY>
+              <PROPERTY NAME="Revision"><VALUE>A01</VALUE></PROPERTY>
+            </INSTANCE></CIM>""")
         outer = io.BytesIO()
         with zipfile.ZipFile(outer, "w", zipfile.ZIP_DEFLATED) as z:
             if prepend_unrelated_zip:
@@ -98,6 +103,9 @@ class TSRParserTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["Inventory State"], "Installed")
         self.assertEqual(rows[0]["Hardware Model"], "PERC H965i Front")
+        identity = json.loads(rows[0]["Hardware Identity"])[0]
+        self.assertEqual(identity["PartNumber"], "0ABC12")
+        self.assertEqual(rows[0]["Hardware Part Number"], "0ABC12")
         self.assertEqual(rows[0]["Version"], "8.14.0.0.18-14")
         self.assertEqual(warnings, [])
 
@@ -146,9 +154,9 @@ class TSRParserTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             path = Path(td) / "sample.zip"
             path.write_bytes(self._make_tsr(
-                prepend_unrelated_zip=True, unrelated_entry_count=3
+                prepend_unrelated_zip=True, unrelated_entry_count=4
             ))
-            with patch("modules.tsr_parser.MAX_ZIP_ENTRIES", 2):
+            with patch("modules.tsr_parser.MAX_ZIP_ENTRIES", 3):
                 metadata, rows, warnings = parse_tsr(path)
         self.assertEqual(metadata["Model"], "PowerEdge R570")
         self.assertEqual(len(rows), 1)
@@ -221,4 +229,3 @@ class TSRParserTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

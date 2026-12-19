@@ -14,13 +14,12 @@ def _json(data):
         v=json.loads(data.decode("utf-8-sig",errors="replace"));return v if isinstance(v,dict) else None
     except (ValueError,UnicodeError):return None
 def _identity(uri,obj,kind="RelatedItem"):
-    keys=("Manufacturer","Model","Name","PartNumber","SerialNumber","Revision","FirmwareVersion","MediaType","Protocol","ProductName","VendorName","FQDD","FamilyVersion")
+    keys=("Manufacturer","Model","Name","PartNumber","SerialNumber","Revision","FirmwareVersion","MediaType","Protocol","ProductName","VendorName","FQDD","FamilyVersion","DeviceID","VendorID","SubVendorID","SubDeviceID","RevisionID","Description")
     d={k:str(obj.get(k) or "") for k in keys};d["Resource URI"]=uri;d["Identity Type"]=kind
     if d.get("ProductName") and not d.get("Model"):d["Model"]=d["ProductName"]
     if d.get("VendorName") and not d.get("Manufacturer"):d["Manufacturer"]=d["VendorName"]
     return [d] if any(d[k] for k in keys) else []
-def _cim_software_identity_rows(archive):
-    rows=[]
+def _cim_hardware_identity_by_fqdd(archive):
     hardware_by_fqdd={}
     # DCIM_View provides the physical model/part identity that SoftwareIdentity
     # often omits. Join on Dell's stable FQDD so this works across component
@@ -53,6 +52,11 @@ def _cim_software_identity_rows(archive):
                 description=re.sub(r"\s+-\s+(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\s*$","",description,flags=re.I).strip()
                 evidence["Description"]=description
             hardware_by_fqdd.setdefault(fqdd,{}).update(evidence)
+    return hardware_by_fqdd
+
+def _cim_software_identity_rows(archive):
+    rows=[]
+    hardware_by_fqdd=_cim_hardware_identity_by_fqdd(archive)
     for info in archive.infolist():
         if not info.filename.lower().endswith("sysinfo_dcim_softwareidentity.xml"):continue
         if info.file_size>MAX_CIM_XML_SIZE:
@@ -99,6 +103,31 @@ def _cim_software_identity_rows(archive):
                 if values.get(source):identity[target]=values[source]
             rows.append({"Inventory State":state.title(),"Component":component,"Version":version,"Software ID":values.get("COMPONENTID", ""),"Release Date":"","Release Type":"","Updateable":values.get("UPDATEABLE", ""),"Health":"","Related Hardware":fqdd,"Hardware Manufacturer":manufacturer,"Hardware Model":model,"Hardware Part Number":"","Hardware Identity":json.dumps([identity],ensure_ascii=False),"Source":info.filename})
     return rows
+
+def _enrich_with_cim_hardware(rows,archive):
+    hardware_by_fqdd=_cim_hardware_identity_by_fqdd(archive)
+    if not hardware_by_fqdd:return
+    for row in rows:
+        try:identities=json.loads(row.get("Hardware Identity") or "[]")
+        except (TypeError,ValueError):identities=[]
+        if not isinstance(identities,list):identities=[]
+        related=str(row.get("Related Hardware") or "")
+        related_fqdds={related} if related in hardware_by_fqdd else set()
+        for identity in identities:
+            if isinstance(identity,dict) and identity.get("FQDD") in hardware_by_fqdd:
+                related_fqdds.add(identity["FQDD"])
+        for fqdd in related_fqdds:
+            hardware=hardware_by_fqdd[fqdd]
+            match=next((item for item in identities if isinstance(item,dict) and item.get("FQDD")==fqdd),None)
+            if match is None:
+                match={"Identity Type":"CIM DCIM_View","FQDD":fqdd};identities.append(match)
+            for key in ("Manufacturer","Model","ProductName","PartNumber","Revision","Description"):
+                if hardware.get(key) and not match.get(key):match[key]=hardware[key]
+            match.update({k:v for k,v in hardware.items() if k in ("ComponentID","VendorID","DeviceID","SubVendorID","SubDeviceID","RevisionID") and v})
+        row["Hardware Manufacturer"]="; ".join(dict.fromkeys(x.get("Manufacturer","") for x in identities if isinstance(x,dict) and x.get("Manufacturer")))
+        row["Hardware Model"]="; ".join(dict.fromkeys(x.get("Model","") for x in identities if isinstance(x,dict) and x.get("Model")))
+        row["Hardware Part Number"]="; ".join(dict.fromkeys(x.get("PartNumber","") for x in identities if isinstance(x,dict) and x.get("PartNumber")))
+        row["Hardware Identity"]=json.dumps(identities,ensure_ascii=False)
 def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]]:
     warnings=[];metadata={};firmware=[]
     try:
@@ -192,6 +221,8 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
                         firmware.append({"Inventory State":state,"Component":str(obj.get("Name") or rid),"Version":str(obj.get("Version","")),"Software ID":str(obj.get("SoftwareId","")),"Release Date":str(obj.get("ReleaseDate") or ""),"Release Type":str(obj.get("ReleaseType") or ""),"Updateable":obj.get("Updateable",""),"Health":str(status.get("Health","")),"Related Hardware":"; ".join(str(x.get("@odata.id","")) for x in related if isinstance(x,dict)),"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(models),"Hardware Part Number":"; ".join(parts),"Hardware Identity":json.dumps(identities,ensure_ascii=False),"Source":name})
             if not firmware:
                 firmware.extend(_cim_software_identity_rows(inner))
+            else:
+                _enrich_with_cim_hardware(firmware,inner)
             if redfish_missing:
                 warnings.append("Redfish inventory archive was not found; CIM SoftwareIdentity fallback was used." if firmware else "Redfish inventory archive was not found.")
     except zipfile.BadZipFile as e:raise ValueError("The uploaded file is not a valid TSR ZIP archive.") from e
@@ -199,4 +230,3 @@ def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]
     if not firmware:warnings.append("No Redfish FirmwareInventory records were parsed; TSR layout may differ.")
     firmware.sort(key=lambda x:(x["Component"].lower(),x["Inventory State"],x["Version"]))
     return metadata,firmware,warnings
-

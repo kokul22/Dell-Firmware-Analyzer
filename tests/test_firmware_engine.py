@@ -168,6 +168,24 @@ class FirmwareMatchingTests(unittest.TestCase):
         self.assertEqual(result["Status"],"Not found in catalog")
         self.assertEqual(result["Download URL"],"")
 
+    def test_tpm_candidate_requires_matching_server_and_stays_manual(self):
+        package={"name":"Dell PowerEdge Trusted Platform Module 2.0 Firmware",
+                 "description":"TPM firmware","component_type":"Firmware","category":"Security",
+                 "vendor_version":"7.2.4.1","path":"FOLDER/tpm.exe","supported_systems":["R570"]}
+        row={"Inventory State":"Installed","Component":"TPM Firmware Inventory","Version":"7.1.0.0","Hardware Identity":"[]"}
+        result=compare_firmware("PowerEdge R570",[row],{},[package])[0]
+        self.assertEqual(result["Status"],"Manual verification")
+        self.assertTrue(result["Download URL"].endswith("FOLDER/tpm.exe"))
+        wrong=compare_firmware("PowerEdge R660xs",[row],{},[package])[0]
+        self.assertEqual(wrong["Status"],"Not found in catalog")
+        self.assertEqual(wrong["Download URL"],"")
+
+    def test_connectivity_client_is_not_a_firmware_candidate(self):
+        row={"Inventory State":"Installed","Component":"Dell Connectivity Client","Version":"1.2.3"}
+        result=compare_firmware("PowerEdge R660xs",[row],{},[])[0]
+        self.assertEqual(result["Status"],"Not applicable")
+        self.assertEqual(result["Download URL"],"")
+
     def test_driver_pack_cannot_match_idrac(self):
         driver={"name":"Dell OS Driver Pack",
                 "description":"OS Driver Pack for PowerEdge 17G servers. Contains applicable storage drivers.",
@@ -232,4 +250,3 @@ class FirmwareMatchingTests(unittest.TestCase):
 
 if __name__=="__main__":
     unittest.main()
-

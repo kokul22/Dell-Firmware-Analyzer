@@ -244,7 +244,7 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
         if key in seen:continue
         seen.add(key)
         comp=str(row.get("Component","Unknown"));family=_family(comp);provenance=_tsr_provenance(row)
-        non_firmware_entry=bool(re.search(r"service module|driver pack|diagnostics|bootstrap os",comp,re.I))
+        non_firmware_entry=bool(re.search(r"service module|driver pack|diagnostics|bootstrap os|connectivity client",comp,re.I))
         if non_firmware_entry:
             family=None
         if not family:
@@ -274,7 +274,7 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
             # BIOS and iDRAC packages are platform firmware: a catalog package
             # explicitly supporting this server model is the relevant identity.
             if proof:exact.append((candidate,proof))
-            elif family in ("BIOS","iDRAC") and model and _model_supported(candidate,model):
+            elif family in ("BIOS","iDRAC","TPM") and model and _model_supported(candidate,model):
                 exact.append((candidate,"Server model + component-family applicability match"))
         if not exact:
             out.append({"Component":comp,"Inventory Components":comp,"Installed Version":row.get("Version",""),"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":"","Identity Assessment":"Not established","Version Assessment":"Not assessed","Status":"Manual verification" if broad else "Not found in catalog","Reason":"Dell catalog candidates exist for this server and component family, but exact hardware applicability was not established; no download URL is shown." if broad else "No package for this component family was found in the server-applicable Dell catalog.","Download URL":"","Package":"","Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),**provenance})
@@ -322,4 +322,3 @@ def save_catalog_metadata(path,manifest,count):
     metadata.update({"catalog_file":p.name,"downloaded_utc":metadata.get("downloaded_utc",""),"processed_utc":datetime.now(timezone.utc).isoformat(),"catalog_version":manifest.get("version",""),"base_location":manifest.get("baseLocation",""),"software_components":count})
     metadata_path.write_text(json.dumps(metadata,indent=2),encoding="utf-8")
     return metadata
-
