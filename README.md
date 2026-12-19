@@ -45,4 +45,4 @@ CLI exports Excel and JSON; browser UI exports inventory/recommendation CSV file
 
 ## Dell Support integration
 
-See [Regular Dell account workflow](docs/regular-dell-account-workflow.md) for the browser-assisted Support lookup. The Streamlit app opens Dell Support so the operator can sign in and enter the Service Tag directly on Dell's site; DFA does not collect credentials or scrape the portal. See [Dell Support and TechDirect enrichment](docs/dell-support-integration.md) for documented API capabilities and the boundary for future authorized API integration.
+See [Regular Dell account workflow](docs/regular-dell-account-workflow.md) for the browser-assisted Support lookup and [operator-supplied Dell portal evidence](docs/dell-portal-evidence.md) for importing verified package details into recommendation reports. The Streamlit app opens Dell Support so the operator can sign in and enter the Service Tag directly on Dell's site; DFA does not collect credentials or scrape the portal. See [Dell Support and TechDirect enrichment](docs/dell-support-integration.md) for documented API capabilities and the boundary for future authorized API integration.
