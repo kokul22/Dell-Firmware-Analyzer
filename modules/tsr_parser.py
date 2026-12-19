@@ -49,6 +49,13 @@ def _cim_software_identity_rows(archive):
             identity={"Model":model,"ProductName":component,"Identity Type":"CIM SoftwareIdentity"}
             if manufacturer:identity["Manufacturer"]=manufacturer
             if fqdd:identity["FQDD"]=fqdd
+            # Keep stable hardware identifiers from CIM. They are useful for
+            # distinguishing adapter/controller variants across PowerEdge
+            # generations; omit serials, MAC addresses, and other secrets.
+            for source,target in (("COMPONENTID","ComponentID"),("VENDORID","VendorID"),
+                                  ("DEVICEID","DeviceID"),("SUBVENDORID","SubVendorID"),
+                                  ("SUBDEVICEID","SubDeviceID"),("REVISIONID","RevisionID")):
+                if values.get(source):identity[target]=values[source]
             rows.append({"Inventory State":state.title(),"Component":component,"Version":version,"Software ID":values.get("COMPONENTID", ""),"Release Date":"","Release Type":"","Updateable":values.get("UPDATEABLE", ""),"Health":"","Related Hardware":fqdd,"Hardware Manufacturer":manufacturer,"Hardware Model":model,"Hardware Part Number":"","Hardware Identity":json.dumps([identity],ensure_ascii=False),"Source":info.filename})
     return rows
 def parse_tsr(path: str|Path)->tuple[dict[str,Any],list[dict[str,Any]],list[str]]:

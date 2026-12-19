@@ -36,9 +36,9 @@ python -m streamlit run app.py
 Open http://localhost:8501.
 
 ## Matching safety model
-DFA resolves Redfish RelatedItem links to hardware inventory where available, including Dell OEM NIC FQDD records. It extracts manufacturer, model, part number, and related-resource identity. Catalog candidates are filtered by supported server model and component family. Device-level components require an exact hardware-model or part-number text match; platform-level BIOS and iDRAC packages instead require explicit catalog applicability to the server model and the correct firmware family.
+DFA resolves Redfish RelatedItem links to hardware inventory where available, including Dell OEM NIC FQDD records. When Redfish inventory is absent, it reads CIM `SoftwareIdentity` records and preserves available component, PCI vendor/device, and subsystem identifiers. Catalog candidates are filtered by the TSR server model's explicit Dell supported-system entries and component family. Device-level components require hardware identity evidence, including exact model or part-number tokens when package titles omit slot/location suffixes; platform-level BIOS and iDRAC packages require explicit catalog applicability to the server and the correct firmware family. The matcher has no server-generation allowlist: the same rules apply to any PowerEdge model present in both the TSR and Dell catalog.
 
-A narrow Broadcom 17G rule also uses Dell's published guidance: the installed version format and the package's `(Industry)` label must agree, the chipset must fit the catalog's named family (for example BCM57414 and 5741X), and the catalog must list the server model. See [Dell's 17G Broadcom firmware guidance](https://www.dell.com/support/kbdoc/en-us/000365648/poweredge-choosing-the-right-broadcom-firmware-update-for-17g-servers). It does not match Dell-customized and industry-standard packages across firmware families.
+Broadcom Industry firmware matching uses the installed version format, `(Industry)` package label, and chipset-to-family correspondence (for example BCM57414 and 5741X). The actual server applicability is determined by Dell's catalog entry, so a matching chipset rule is not tied to a hardcoded server generation. Dell-customized and Industry packages are kept distinct.
 
 Recommendation statuses have different meanings:
 

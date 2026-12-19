@@ -19,6 +19,12 @@ class FirmwareMatchingTests(unittest.TestCase):
         generic={"name":"PERC12 H965e Adapter RAID Controller firmware","description":"H965e Adapter"}
         self.assertEqual(_identity_match("RAID","PERC H965i Front","","DELL",generic),"Not established")
 
+    def test_hardware_model_identifier_matches_package_without_slot_suffix(self):
+        package={"name":"PERC H755 RAID Controller Firmware","component_type":"Firmware","category":"Storage"}
+        self.assertTrue(_identity_match("PERC H755 Front","PERC H755 Front","","Dell",package).startswith("Exact hardware model identifier"))
+        wrong={"name":"PERC H755N RAID Controller Firmware","component_type":"Firmware","category":"Storage"}
+        self.assertEqual(_identity_match("PERC H755 Front","PERC H755 Front","","Dell",wrong),"Not established")
+
     def test_exact_part_number_required(self):
         candidate={"name":"NIC firmware","description":"Broadcom BCM957414-N225GI0S adapter"}
         self.assertTrue(_identity_match("NIC","Broadcom BCM57414","BCM957414-N225GI0S","Broadcom",candidate).startswith("Exact"))
@@ -45,14 +51,15 @@ class FirmwareMatchingTests(unittest.TestCase):
         self.assertEqual(result["Status"],"Manual verification")
         self.assertEqual(result["Download URL"],"")
 
-    def test_broadcom_17g_rule_does_not_apply_to_unlisted_server_generation(self):
+    def test_broadcom_industry_match_uses_catalog_applicability_across_generations(self):
         row={"Inventory State":"Installed","Component":"NIC Firmware Inventory","Version":"236.1.155.0",
              "Hardware Identity":json.dumps([{"Manufacturer":"Broadcom","Model":"Broadcom BCM57414 PCIe NIC"}])}
         package={"name":"Broadcom 5741X Network Device Firmware (Industry)","component_type":"Firmware",
                  "category":"Network","vendor_version":"238.1.191.0","path":"FOLDER/nic.exe","supported_systems":["R750"]}
         result=compare_firmware("PowerEdge R750",[row],{},[package])[0]
         self.assertEqual(result["Status"],"Manual verification")
-        self.assertEqual(result["Download URL"],"")
+        self.assertTrue(result["Download URL"].endswith("FOLDER/nic.exe"))
+        self.assertEqual(result["Catalog Server Applicability"],"R750")
 
     def test_idrac_and_bmc_duplicate_package_is_consolidated(self):
         rows=[{"Inventory State":"Installed","Component":"BMC Firmware Inventory","Version":"1.30.40.51","Hardware Identity":"[]","Source":"redfish/BMC.json"},

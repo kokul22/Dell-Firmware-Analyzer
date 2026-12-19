@@ -110,15 +110,14 @@ def _candidate_version(candidate):
     return str(candidate.get("vendor_version") or candidate.get("dell_version") or "").strip()
 def _candidate_version_field(candidate):
     return "VendorVersion" if candidate.get("vendor_version") else "DellVersion"
-def _broadcom_17g_identity(model,manufacturer,candidate,installed_version,server_model=""):
-    """Match supported 17G BCM5741x inventory to an Industry DUP.
+def _broadcom_industry_identity(model,manufacturer,candidate,installed_version,server_model=""):
+    """Match a BCM57xx adapter to an Industry DUP when chipset evidence agrees.
 
     Dell's 17G guidance distinguishes Industry from Dell-customized Broadcom
     firmware by package title and version shape. Do not use this chipset-family
     match unless both identify the Industry firmware family.
     """
     if "broadcom" not in str(manufacturer).lower():return None
-    if not re.search(r"\bR(?:470|570|670|770|5715|6715|6725|7715|7725)\b",str(server_model),re.I):return None
     text=" ".join(str(candidate.get(k,"")) for k in ("name","description","component_type","category"))
     if not re.search(r"\(\s*industry\s*\)",text,re.I):return None
     if not re.fullmatch(r"\d{3}\.\d\.\d{3}\.\d+",str(installed_version).strip()):return None
@@ -127,7 +126,7 @@ def _broadcom_17g_identity(model,manufacturer,candidate,installed_version,server
     for chip in chipsets:
         for family in package_families:
             if len(chip)==len(family)+1 and chip.startswith(family):
-                return f"Broadcom BCM{chip} to Industry package family {family}X; Dell 17G guidance"
+                return f"Broadcom BCM{chip} to Industry package family {family}X; supported-system catalog entry"
     return None
 def _date(s):
     """Return a UTC-aware timestamp so mixed catalog date formats sort safely."""
@@ -154,14 +153,23 @@ def _identity_match(component,model,part,manufacturer,candidate,installed_versio
     model=model_display.lower();part=part.strip().lower();manufacturer=manufacturer.strip().lower()
     if part and len(part)>=5 and re.search(r"(?<![a-z0-9])"+re.escape(part)+r"(?![a-z0-9])",text):return "Exact part-number text match: "+part.upper()
     if model and len(model)>=6 and re.search(r"(?<![a-z0-9])"+re.escape(model)+r"(?![a-z0-9])",text):return "Exact hardware-model text match: "+model_display
-    broadcom_proof=_broadcom_17g_identity(model_display,manufacturer,candidate,installed_version,server_model)
+    # TSRs often add a slot/location suffix that Dell omits from the package
+    # title (for example, "PERC H755 Front" vs "PERC H755 RAID Controller").
+    # Match an exact alphanumeric hardware model token only; this avoids
+    # treating H755 as H755N or relying on vendor/family alone.
+    model_tokens=re.findall(r"(?<![a-z0-9])[a-z]{1,8}\d[a-z0-9]*(?![a-z0-9])",model)
+    for token in model_tokens:
+        if len(token)>=4 and re.search(r"(?<![a-z0-9])"+re.escape(token)+r"(?![a-z0-9])",text):
+            return "Exact hardware model identifier match: "+token.upper()
+    broadcom_proof=_broadcom_industry_identity(model_display,manufacturer,candidate,installed_version,server_model)
     if broadcom_proof:return broadcom_proof
     # Never infer identity from manufacturer or broad family alone.
     return "Not established"
 def _tsr_provenance(row):
     try:raw=json.loads(row.get("Hardware Identity") or "[]")
     except (TypeError,ValueError):raw=[]
-    allowed=("Manufacturer","Model","PartNumber","Revision","ProductName","FQDD","Resource URI","Identity Type")
+    allowed=("Manufacturer","Model","PartNumber","Revision","ProductName","FQDD","Resource URI","Identity Type",
+             "ComponentID","VendorID","DeviceID","SubVendorID","SubDeviceID","RevisionID")
     evidence=[]
     for item in raw if isinstance(raw,list) else []:
         if not isinstance(item,dict):continue
@@ -286,7 +294,7 @@ def compare_firmware(model,firmware_rows,catalog_manifest,catalog_rows):
             status="Manual verification"
             reason="Hardware identity matched, but firmware version formats cannot be safely compared. Verify the release notes and installed version manually."
             download_url=_url(base,best.get("path","")) if installed.lower()!=candidate_version.lower() else ""
-        out.append({"Component":comp,"Inventory Components":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":candidate_version,"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id",""),"Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),"Catalog Component Type":best.get("component_type",""),"Catalog Category":best.get("category",""),"Catalog Version Field":_candidate_version_field(best),"Catalog Server Applicability":_catalog_applicability_evidence(best,model),"Identity Evidence Reference":BROADCOM_17G_GUIDANCE_URL if proof.startswith("Broadcom BCM") else "",**provenance})
+        out.append({"Component":comp,"Inventory Components":comp,"Installed Version":installed,"Family":family,"Hardware Manufacturer":"; ".join(manufacturers),"Hardware Model":"; ".join(device_models),"Hardware Part Number":"; ".join(part_numbers),"Potential Catalog Candidates":len(broad),"Catalog Version Candidate":candidate_version,"Identity Assessment":proof,"Version Assessment":va,"Status":status,"Reason":reason,"Release Date":best.get("release_date",""),"Download URL":download_url,"Package":best.get("name") or best.get("path"),"Criticality":best.get("criticality",""),"Reboot Required":best.get("reboot_required",""),"Package ID":best.get("package_id",""),"Release ID":best.get("release_id",""),"Catalog Source":"Dell Lifecycle Controller Catalog","Catalog Version":catalog_manifest.get("version", ""),"Catalog Component Type":best.get("component_type",""),"Catalog Category":best.get("category",""),"Catalog Version Field":_candidate_version_field(best),"Catalog Server Applicability":_catalog_applicability_evidence(best,model),"Identity Evidence Reference":"",**provenance})
     return _merge_idrac_recommendations(out)
 def save_catalog_metadata(path,manifest,count):
     p=Path(path);metadata_path=p.with_suffix(p.suffix+".json")

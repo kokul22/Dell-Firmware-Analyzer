@@ -55,6 +55,8 @@ class TSRParserTests(unittest.TestCase):
             <PROPERTY NAME="ComponentID"><VALUE>110420</VALUE></PROPERTY>
             <PROPERTY NAME="FQDD"><VALUE>NIC.Embedded.1-1-1</VALUE></PROPERTY>
             <PROPERTY NAME="VendorID"><VALUE>14E4</VALUE></PROPERTY>
+            <PROPERTY NAME="DeviceID"><VALUE>165F</VALUE></PROPERTY>
+            <PROPERTY NAME="SubVendorID"><VALUE>1028</VALUE></PROPERTY>
             <PROPERTY NAME="VersionString"><VALUE>23.11.4</VALUE></PROPERTY>
             <PROPERTY NAME="Status"><VALUE>Installed</VALUE></PROPERTY>
             <PROPERTY NAME="Updateable"><VALUE>1</VALUE></PROPERTY>
@@ -100,6 +102,9 @@ class TSRParserTests(unittest.TestCase):
         self.assertEqual(installed["Version"], "23.11.4")
         self.assertEqual(installed["Hardware Manufacturer"], "Broadcom")
         self.assertEqual(installed["Hardware Model"], "BCM5720")
+        evidence = json.loads(installed["Hardware Identity"])[0]
+        self.assertEqual(evidence["DeviceID"], "165F")
+        self.assertEqual(evidence["SubVendorID"], "1028")
         self.assertNotIn("AA:BB:CC:DD:EE:FF", json.dumps(installed))
         self.assertEqual(available["Component"], "BIOS")
         self.assertTrue(any("CIM SoftwareIdentity fallback was used" in warning for warning in warnings))
