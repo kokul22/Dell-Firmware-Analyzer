@@ -131,9 +131,10 @@ else:
                             results = download_matched_packages(candidates, Path("downloads") / safe_model)
                         st.dataframe(pd.DataFrame(results), use_container_width=True, hide_index=True)
                         verified = sum(result["status"] in ("Downloaded and SHA-256 verified", "Already verified") for result in results)
-                        st.success(f"{verified} package(s) downloaded or already present with matching SHA-256.")
+                        if verified:
+                            st.success(f"{verified} package(s) downloaded or already present with matching SHA-256.")
                         if verified < len(results):
-                            st.warning("Some packages were skipped or failed verification. Check the results table; failed files were removed.")
+                            st.warning(f"{len(results) - verified} package(s) were skipped or failed. Check each result's status and detail; failed files were removed.")
 
                 st.download_button(
                     "Download recommendations CSV",
