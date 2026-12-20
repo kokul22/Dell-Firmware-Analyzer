@@ -89,14 +89,17 @@ class FirmwareMatchingTests(unittest.TestCase):
             result=enrich_missing_package_hashes([row])
         self.assertNotIn("Package SHA256",result[0])
 
-    def test_package_download_rejects_missing_digest_and_non_dell_urls(self):
+    def test_package_download_allows_dell_without_digest_but_rejects_other_hosts(self):
         rows=[
             {"Download URL":"https://downloads.dell.com/FOLDER/nohash.exe"},
             {"Download URL":"https://example.com/FOLDER/unknown.exe","Package SHA256":"a"*64},
         ]
-        with tempfile.TemporaryDirectory() as td:
+        payload=b"Dell package without a published checksum"
+        with tempfile.TemporaryDirectory() as td, patch("modules.firmware_engine.urllib.request.urlopen",return_value=FakeDownloadResponse(payload)):
             result=download_matched_packages(rows,td)
-        self.assertEqual([row["status"] for row in result],["Skipped","Rejected"])
+            self.assertEqual([row["status"] for row in result],["Downloaded; SHA-256 unavailable","Rejected"])
+            self.assertEqual(Path(result[0]["path"]).read_bytes(),payload)
+            self.assertEqual(result[0]["sha256"],hashlib.sha256(payload).hexdigest())
 
     def test_hash_mismatch_removes_partial_package(self):
         payload=b"wrong package contents"

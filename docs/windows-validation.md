@@ -20,10 +20,10 @@ cd "C:\Path\To\Dell-Firmware-Analyzer"
 3. Check that the detected server model and firmware inventory look correct.
 4. Let DFA retrieve the current Dell Lifecycle Controller catalog and display recommendations.
 5. Select **Download and verify matched Dell packages** to retrieve exact update candidates.
-6. Confirm each retrieved file reports **Downloaded and SHA-256 verified**. Files are saved under `downloads/<server-model>/`.
+6. Check the result for each retrieved file. **Downloaded and SHA-256 verified** means the bytes match Dell's checksum; **Downloaded; SHA-256 unavailable** means Dell supplied no checksum and the download is unverified. Files are saved under `downloads/<server-model>/`.
 7. Download and inspect the inventory CSV, recommendations CSV, and analysis JSON locally.
 
-The downloader accepts only HTTPS package URLs from `downloads.dell.com`. DFA uses the catalog SHA-256 when available, then checks Dell's public driver-details page for a matching checksum by package ID and exact filename. It removes partial or mismatched files. Candidates without a Dell checksum are skipped; this does not mean no update exists. DFA does not execute or install firmware.
+The downloader accepts only HTTPS package URLs from `downloads.dell.com`. DFA uses the catalog SHA-256 when available, then checks Dell's public driver-details page for a matching checksum by package ID and exact filename. If Dell publishes no checksum, DFA downloads the package and labels it unverified. It removes partial or mismatched files when an expected hash is available. DFA does not execute or install firmware.
 
 ## Optional CLI validation
 

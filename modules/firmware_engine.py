@@ -231,10 +231,10 @@ def enrich_missing_package_hashes(recommendations):
     return enriched
 
 def download_matched_packages(recommendations,destination="downloads",max_bytes=MAX_PACKAGE_BYTES):
-    """Download exact Dell candidates and verify the supplied SHA-256.
+    """Download exact Dell candidates, verifying SHA-256 when supplied.
 
-    No package is executed. Downloads without a SHA-256 or from outside
-    downloads.dell.com are rejected so clients do not receive unverifiable files.
+    No package is executed. Downloads must use Dell's HTTPS download host. If
+    Dell supplies no digest, the file is downloaded but labeled unverified.
     """
     folder=Path(destination);folder.mkdir(parents=True,exist_ok=True)
     results=[];unique={}
@@ -252,12 +252,13 @@ def download_matched_packages(recommendations,destination="downloads",max_bytes=
         parsed=urlsplit(url)
         if parsed.scheme!="https" or parsed.hostname!="downloads.dell.com" or parsed.username or parsed.password:
             results.append({"url":url,"source":source,"status":"Rejected","detail":"Package URL is not on Dell's HTTPS download host."});continue
-        if not re.fullmatch(r"[a-f0-9]{64}",expected):
-            results.append({"url":url,"source":source,"status":"Skipped","detail":"No SHA-256 digest was provided for this package."});continue
+        if expected and not re.fullmatch(r"[a-f0-9]{64}",expected):
+            results.append({"url":url,"source":source,"status":"Rejected","detail":"The supplied SHA-256 digest is not valid hexadecimal."});continue
         basename=Path(unquote(parsed.path)).name
         if not basename or basename in (".",".."):
             results.append({"url":url,"source":source,"status":"Rejected","detail":"Package URL does not contain a safe filename."});continue
-        target=folder/f"{expected[:12]}_{basename}"
+        file_key=expected or hashlib.sha256(url.encode("utf-8")).hexdigest()
+        target=folder/f"{file_key[:12]}_{basename}"
         if target.is_file():
             existing_hash=hashlib.sha256()
             with target.open("rb") as existing:
@@ -266,6 +267,8 @@ def download_matched_packages(recommendations,destination="downloads",max_bytes=
             digest=existing_hash.hexdigest()
             if digest==expected:
                 results.append({"url":url,"source":source,"status":"Already verified","path":str(target),"sha256":digest});continue
+            if not expected:
+                results.append({"url":url,"source":source,"status":"Already present; SHA-256 unavailable","path":str(target),"sha256":digest});continue
             target.unlink(missing_ok=True)
         temporary=target.with_suffix(target.suffix+".part")
         digest=hashlib.sha256();total=0
@@ -283,9 +286,10 @@ def download_matched_packages(recommendations,destination="downloads",max_bytes=
                         if total>max_bytes:raise ValueError(f"Package exceeds {max_bytes} byte size limit")
                         digest.update(block);stream.write(block)
             actual=digest.hexdigest()
-            if actual!=expected:raise ValueError("Downloaded package SHA-256 does not match the supplied digest")
+            if expected and actual!=expected:raise ValueError("Downloaded package SHA-256 does not match the supplied digest")
             temporary.replace(target)
-            results.append({"url":url,"source":source,"status":"Downloaded and SHA-256 verified","path":str(target),"sha256":actual})
+            status="Downloaded and SHA-256 verified" if expected else "Downloaded; SHA-256 unavailable"
+            results.append({"url":url,"source":source,"status":status,"path":str(target),"sha256":actual})
         except Exception as exc:
             temporary.unlink(missing_ok=True)
             results.append({"url":url,"source":source,"status":"Failed verification/download","detail":str(exc)})

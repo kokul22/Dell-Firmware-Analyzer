@@ -37,7 +37,7 @@ with st.sidebar:
     local_catalog = ""
     with st.expander("Use a local catalog"):
         local_catalog = st.text_input("Local catalog XML or XML.GZ path", value="")
-    st.caption("Catalogs refresh automatically when missing or older than seven days. If the catalog omits a package SHA-256, DFA checks the matching public Dell driver-details page.")
+    st.caption("Catalogs refresh automatically when missing or older than seven days. Downloads are limited to Dell's HTTPS host; checksum verification is shown when Dell publishes a SHA-256.")
 
 if refresh:
     with st.spinner("Downloading the Dell catalog..."):
@@ -128,16 +128,20 @@ else:
                     and row.get("Dell Portal SHA256")
                 )
                 if candidates:
-                    if st.button("Download and verify Dell packages with SHA-256", type="primary"):
+                    if st.button("Download matched Dell packages", type="primary"):
                         safe_model = re.sub(r"[^A-Za-z0-9_.-]+", "_", model or "Unknown_Server")[:80]
-                        with st.spinner("Downloading packages and checking their SHA-256..."):
+                        with st.spinner("Downloading Dell packages..."):
                             results = download_matched_packages(candidates, Path("downloads") / safe_model)
                         st.dataframe(pd.DataFrame(results), use_container_width=True, hide_index=True)
                         verified = sum(result["status"] in ("Downloaded and SHA-256 verified", "Already verified") for result in results)
+                        unverified = sum(result["status"] in ("Downloaded; SHA-256 unavailable", "Already present; SHA-256 unavailable") for result in results)
                         if verified:
                             st.success(f"{verified} package(s) downloaded or already present with matching SHA-256.")
-                        if verified < len(results):
-                            st.warning(f"{len(results) - verified} package(s) were skipped or failed. Check each result's status and detail; failed files were removed.")
+                        if unverified:
+                            st.warning(f"{unverified} package(s) downloaded from Dell without a published SHA-256. Their local hashes are shown in the results, but the files are not checksum-verified.")
+                        failed = len(results) - verified - unverified
+                        if failed:
+                            st.warning(f"{failed} package(s) were rejected or failed to download. Check each result's status and detail; failed files were removed.")
 
                 st.download_button(
                     "Download recommendations CSV",
