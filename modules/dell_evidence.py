@@ -6,6 +6,7 @@ changes a recommendation into an approved or deployable firmware update.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -78,6 +79,14 @@ def load_dell_evidence(source) -> list[dict]:
             raise ValueError(
                 f"Evidence entry {index + 1} needs hardware_model, hardware_part_number, or supported_systems"
             )
+        package_sha256 = str(item.get("package_sha256", "")).strip().lower()
+        download_url = _official_dell_url(item.get("download_url", ""), "download_url")
+        if package_sha256 and not re.fullmatch(r"[a-f0-9]{64}", package_sha256):
+            raise ValueError(f"Evidence entry {index + 1} package_sha256 must be a 64-character SHA-256 hex digest")
+        if package_sha256 and not download_url:
+            raise ValueError(f"Evidence entry {index + 1} package_sha256 requires download_url")
+        if package_sha256 and urlparse(download_url).hostname != "downloads.dell.com":
+            raise ValueError(f"Evidence entry {index + 1} hashed download_url must use downloads.dell.com")
         normalized.append({
             "component": component,
             "hardware_model": hardware_model,
@@ -91,7 +100,8 @@ def load_dell_evidence(source) -> list[dict]:
             "supported_systems": [x.strip() for x in supported_systems if x.strip()],
             "prerequisites": str(item.get("prerequisites", "")).strip(),
             "release_notes_url": _official_dell_url(item.get("release_notes_url", ""), "release_notes_url"),
-            "download_url": _official_dell_url(item.get("download_url", ""), "download_url"),
+            "download_url": download_url,
+            "package_sha256": package_sha256,
             "verified_on": str(item.get("verified_on", "")).strip(),
             "source": "Operator-verified Dell Support portal",
         })
@@ -135,6 +145,7 @@ def attach_dell_evidence(recommendations: list[dict], evidence: list[dict], serv
                 "Dell Portal Prerequisites": item["prerequisites"],
                 "Dell Portal Release Notes": item["release_notes_url"],
                 "Dell Portal Download": item["download_url"],
+                "Dell Portal SHA256": item["package_sha256"],
                 "Dell Portal Verified On": item["verified_on"],
                 "Dell Portal Assessment": "Evidence attached - manual verification required",
             })

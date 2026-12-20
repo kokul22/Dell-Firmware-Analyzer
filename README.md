@@ -64,4 +64,4 @@ CLI exports Excel and JSON; browser UI exports inventory/recommendation CSV file
 
 ## Dell Support integration
 
-The Streamlit app can open Dell Support for coverage gaps, but DFA does not collect credentials or scrape the portal. Some component families are absent from Dell's public catalog, and packages without a catalog SHA-256 are not auto-downloaded. See [Dell Support and TechDirect enrichment](docs/dell-support-integration.md) for the current limits on account/API integration.
+The Streamlit app can open Dell Support for coverage gaps, but DFA does not collect credentials or scrape the portal. Operator-verified evidence can include a direct Dell download URL and SHA-256; DFA downloads it only when the evidence exactly matches the TSR component and server. See [operator-supplied Dell Support evidence](docs/dell-portal-evidence.md) and [Dell Support and TechDirect enrichment](docs/dell-support-integration.md) for the workflow and account/API limits.

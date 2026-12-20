@@ -36,7 +36,7 @@ with st.sidebar:
     local_catalog = ""
     with st.expander("Use a local catalog"):
         local_catalog = st.text_input("Local catalog XML or XML.GZ path", value="")
-    st.caption("Catalogs refresh automatically when missing or older than seven days. Package downloads are checked against Dell's catalog SHA-256.")
+    st.caption("Catalogs refresh automatically when missing or older than seven days. Downloads require a SHA-256 from the Dell catalog or your imported verified evidence.")
 
 if refresh:
     with st.spinner("Downloading the Dell catalog..."):
@@ -108,15 +108,30 @@ else:
                 recommendations_frame = pd.DataFrame(recommendations)
                 st.dataframe(recommendations_frame, use_container_width=True, hide_index=True)
 
-                candidates = [row for row in recommendations if row.get("Download URL")]
+                candidates = [
+                    {**row, "Download Source": "Dell Lifecycle Controller Catalog"}
+                    for row in recommendations
+                    if row.get("Download URL")
+                ]
+                candidates.extend(
+                    {
+                        "Download URL": row["Dell Portal Download"],
+                        "Package SHA256": row["Dell Portal SHA256"],
+                        "Download Source": "Operator-verified Dell Support portal",
+                    }
+                    for row in recommendations
+                    if row.get("Status") != "Already Current"
+                    and row.get("Dell Portal Download")
+                    and row.get("Dell Portal SHA256")
+                )
                 if candidates:
-                    if st.button("Download and verify matched Dell packages", type="primary"):
+                    if st.button("Download and verify Dell packages with SHA-256", type="primary"):
                         safe_model = re.sub(r"[^A-Za-z0-9_.-]+", "_", model or "Unknown_Server")[:80]
-                        with st.spinner("Downloading matched packages and checking Dell catalog SHA-256..."):
+                        with st.spinner("Downloading packages and checking their SHA-256..."):
                             results = download_matched_packages(candidates, Path("downloads") / safe_model)
                         st.dataframe(pd.DataFrame(results), use_container_width=True, hide_index=True)
                         verified = sum(result["status"] in ("Downloaded and SHA-256 verified", "Already verified") for result in results)
-                        st.success(f"{verified} package(s) downloaded or already present with matching Dell catalog SHA-256.")
+                        st.success(f"{verified} package(s) downloaded or already present with matching SHA-256.")
                         if verified < len(results):
                             st.warning("Some packages were skipped or failed verification. Check the results table; failed files were removed.")
 

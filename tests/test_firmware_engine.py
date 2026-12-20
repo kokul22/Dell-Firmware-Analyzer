@@ -41,6 +41,20 @@ class FirmwareMatchingTests(unittest.TestCase):
             self.assertEqual(result[0]["status"],"Downloaded and SHA-256 verified")
             self.assertEqual(Path(result[0]["path"]).read_bytes(),payload)
 
+    def test_download_prefers_hash_bearing_portal_evidence_for_duplicate_url(self):
+        payload=b"signed Dell package bytes"
+        expected=hashlib.sha256(payload).hexdigest()
+        url="https://downloads.dell.com/FOLDER/package.exe"
+        rows=[
+            {"Download URL":url,"Download Source":"Dell Lifecycle Controller Catalog"},
+            {"Download URL":url,"Package SHA256":expected,"Download Source":"Operator-verified Dell Support portal"},
+        ]
+        with tempfile.TemporaryDirectory() as td, patch("modules.firmware_engine.urllib.request.urlopen",return_value=FakeDownloadResponse(payload)):
+            result=download_matched_packages(rows,td)
+        self.assertEqual(len(result),1)
+        self.assertEqual(result[0]["source"],"Operator-verified Dell Support portal")
+        self.assertEqual(result[0]["status"],"Downloaded and SHA-256 verified")
+
     def test_package_download_rejects_missing_digest_and_non_dell_urls(self):
         rows=[
             {"Download URL":"https://downloads.dell.com/FOLDER/nohash.exe"},

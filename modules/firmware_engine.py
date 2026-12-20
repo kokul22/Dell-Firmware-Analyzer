@@ -180,26 +180,32 @@ def _url(base,path):
     return "https://"+base.strip("/")+"/"+path.lstrip("/") if not base.startswith("http") else base.rstrip("/")+"/"+path.lstrip("/")
 
 def download_matched_packages(recommendations,destination="downloads",max_bytes=MAX_PACKAGE_BYTES):
-    """Download exact Dell catalog candidates and verify Dell's catalog SHA-256.
+    """Download exact Dell candidates and verify the supplied SHA-256.
 
-    No package is executed. Downloads without a catalog SHA-256 or from outside
+    No package is executed. Downloads without a SHA-256 or from outside
     downloads.dell.com are rejected so clients do not receive unverifiable files.
     """
     folder=Path(destination);folder.mkdir(parents=True,exist_ok=True)
-    results=[];seen=set()
+    results=[];unique={}
+    # Prefer a digest-bearing source if the same package URL appears in both
+    # the catalog and imported portal evidence, while preserving URL order.
     for row in recommendations:
         url=str(row.get("Download URL") or "").strip()
-        if not url or url in seen:continue
-        seen.add(url)
+        if not url:continue
+        current=unique.get(url)
+        if current is None or (not current.get("Package SHA256") and row.get("Package SHA256")):
+            unique[url]=row
+    for url,row in unique.items():
+        source=str(row.get("Download Source") or "Dell Lifecycle Controller Catalog")
         expected=str(row.get("Package SHA256") or "").strip().lower()
         parsed=urlsplit(url)
         if parsed.scheme!="https" or parsed.hostname!="downloads.dell.com" or parsed.username or parsed.password:
-            results.append({"url":url,"status":"Rejected","detail":"Package URL is not on Dell's HTTPS download host."});continue
+            results.append({"url":url,"source":source,"status":"Rejected","detail":"Package URL is not on Dell's HTTPS download host."});continue
         if not re.fullmatch(r"[a-f0-9]{64}",expected):
-            results.append({"url":url,"status":"Skipped","detail":"Dell catalog does not provide a SHA-256 digest for this package."});continue
+            results.append({"url":url,"source":source,"status":"Skipped","detail":"No SHA-256 digest was provided for this package."});continue
         basename=Path(unquote(parsed.path)).name
         if not basename or basename in (".",".."):
-            results.append({"url":url,"status":"Rejected","detail":"Package URL does not contain a safe filename."});continue
+            results.append({"url":url,"source":source,"status":"Rejected","detail":"Package URL does not contain a safe filename."});continue
         target=folder/f"{expected[:12]}_{basename}"
         if target.is_file():
             existing_hash=hashlib.sha256()
@@ -208,7 +214,7 @@ def download_matched_packages(recommendations,destination="downloads",max_bytes=
                     existing_hash.update(block)
             digest=existing_hash.hexdigest()
             if digest==expected:
-                results.append({"url":url,"status":"Already verified","path":str(target),"sha256":digest});continue
+                results.append({"url":url,"source":source,"status":"Already verified","path":str(target),"sha256":digest});continue
             target.unlink(missing_ok=True)
         temporary=target.with_suffix(target.suffix+".part")
         digest=hashlib.sha256();total=0
@@ -226,12 +232,12 @@ def download_matched_packages(recommendations,destination="downloads",max_bytes=
                         if total>max_bytes:raise ValueError(f"Package exceeds {max_bytes} byte size limit")
                         digest.update(block);stream.write(block)
             actual=digest.hexdigest()
-            if actual!=expected:raise ValueError("Downloaded package SHA-256 does not match Dell's catalog")
+            if actual!=expected:raise ValueError("Downloaded package SHA-256 does not match the supplied digest")
             temporary.replace(target)
-            results.append({"url":url,"status":"Downloaded and SHA-256 verified","path":str(target),"sha256":actual})
+            results.append({"url":url,"source":source,"status":"Downloaded and SHA-256 verified","path":str(target),"sha256":actual})
         except Exception as exc:
             temporary.unlink(missing_ok=True)
-            results.append({"url":url,"status":"Failed verification/download","detail":str(exc)})
+            results.append({"url":url,"source":source,"status":"Failed verification/download","detail":str(exc)})
     return results
 def _identity_match(component,model,part,manufacturer,candidate,installed_version="",server_model=""):
     text=" ".join(str(candidate.get(k,"")) for k in ("name","description","supported_devices","component_type","category")).lower()

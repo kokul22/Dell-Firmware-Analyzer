@@ -28,6 +28,27 @@ class DellEvidenceTests(unittest.TestCase):
                     "evidence": [{"component": "BIOS", "installed_version": "1.0", "supported_systems": ["PowerEdge R570"], "download_url": url}],
                 })
 
+    def test_download_digest_requires_direct_dell_download_and_sha256(self):
+        valid = {"schema_version": 1, "evidence": [{
+            "component": "BIOS", "installed_version": "1.0",
+            "supported_systems": ["PowerEdge R570"],
+            "download_url": "https://downloads.dell.com/FOLDER/bios.exe",
+            "package_sha256": "a" * 64,
+        }]}
+        self.assertEqual(load_dell_evidence(valid)[0]["package_sha256"], "a" * 64)
+        for url, digest in (
+            ("https://www.dell.com/support/file.exe", "a" * 64),
+            ("https://downloads.dell.com/FOLDER/bios.exe", "not-a-hash"),
+            ("", "a" * 64),
+        ):
+            invalid = {"schema_version": 1, "evidence": [{
+                "component": "BIOS", "installed_version": "1.0",
+                "supported_systems": ["PowerEdge R570"],
+                "download_url": url, "package_sha256": digest,
+            }]}
+            with self.subTest(url=url, digest=digest), self.assertRaises(ValueError):
+                load_dell_evidence(invalid)
+
     def test_accepts_json_text_and_rejects_unscoped_evidence(self):
         evidence = load_dell_evidence('{"schema_version":1,"evidence":[{"component":"BIOS","installed_version":"1.0","supported_systems":["PowerEdge R570"]}]}')
         self.assertEqual(evidence[0]["component"], "BIOS")
@@ -54,12 +75,16 @@ class DellEvidenceTests(unittest.TestCase):
                 "installed_version": "8.14.0.0.18-14",
                 "hardware_model": "PERC H965i Front",
                 "package_version": "8.19.0.0.18-65",
+                "download_url": "https://downloads.dell.com/FOLDER/perc.exe",
+                "package_sha256": "a" * 64,
                 "supported_systems": ["PowerEdge R570"],
                 "verified_on": "2026-12-19",
             }],
         })
         result = attach_dell_evidence(recommendations, evidence, "PowerEdge R570")
         self.assertEqual(result[0]["Dell Portal Version"], "8.19.0.0.18-65")
+        self.assertEqual(result[0]["Dell Portal SHA256"], "a" * 64)
+        self.assertEqual(result[0]["Dell Portal Download"], "https://downloads.dell.com/FOLDER/perc.exe")
         self.assertEqual(result[0]["Status"], "Manual verification")
         self.assertEqual(
             result[0]["Dell Portal Assessment"],
