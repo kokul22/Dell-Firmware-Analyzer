@@ -12,6 +12,7 @@ from modules.firmware_engine import (
     compare_firmware,
     download_catalog,
     download_matched_packages,
+    enrich_missing_package_hashes,
     parse_catalog,
 )
 from modules.tsr_parser import parse_tsr
@@ -36,7 +37,7 @@ with st.sidebar:
     local_catalog = ""
     with st.expander("Use a local catalog"):
         local_catalog = st.text_input("Local catalog XML or XML.GZ path", value="")
-    st.caption("Catalogs refresh automatically when missing or older than seven days. Downloads require a SHA-256 from the Dell catalog or your imported verified evidence.")
+    st.caption("Catalogs refresh automatically when missing or older than seven days. If the catalog omits a package SHA-256, DFA checks the matching public Dell driver-details page.")
 
 if refresh:
     with st.spinner("Downloading the Dell catalog..."):
@@ -89,7 +90,9 @@ else:
             recommendations = []
             try:
                 manifest, items = parse_catalog(catalog_path)
-                recommendations = compare_firmware(model, inventory, manifest, items)
+                recommendations = enrich_missing_package_hashes(
+                    compare_firmware(model, inventory, manifest, items)
+                )
                 catalog_info = {
                     "status": "parsed",
                     "source": "Dell Lifecycle Controller Catalog",
@@ -109,7 +112,7 @@ else:
                 st.dataframe(recommendations_frame, use_container_width=True, hide_index=True)
 
                 candidates = [
-                    {**row, "Download Source": "Dell Lifecycle Controller Catalog"}
+                    {**row, "Download Source": row.get("Package SHA256 Source", "Dell Lifecycle Controller Catalog")}
                     for row in recommendations
                     if row.get("Download URL")
                 ]

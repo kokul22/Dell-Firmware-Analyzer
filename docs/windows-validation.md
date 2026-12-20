@@ -23,7 +23,7 @@ cd "C:\Path\To\Dell-Firmware-Analyzer"
 6. Confirm each retrieved file reports **Downloaded and SHA-256 verified**. Files are saved under `downloads/<server-model>/`.
 7. Download and inspect the inventory CSV, recommendations CSV, and analysis JSON locally.
 
-The downloader accepts only HTTPS package URLs from `downloads.dell.com` and requires a SHA-256 digest in Dell's catalog. It removes partial or mismatched files. Candidates without a catalog digest are skipped; this does not mean no update exists. DFA does not execute or install firmware.
+The downloader accepts only HTTPS package URLs from `downloads.dell.com`. DFA uses the catalog SHA-256 when available, then checks Dell's public driver-details page for a matching checksum by package ID and exact filename. It removes partial or mismatched files. Candidates without a Dell checksum are skipped; this does not mean no update exists. DFA does not execute or install firmware.
 
 ## Optional CLI validation
 

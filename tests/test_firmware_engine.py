@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from modules.firmware_engine import _model_supported, _identity_match, _ver, _date, _catalog_family, compare_firmware, parse_catalog, download_matched_packages
+from modules.firmware_engine import _model_supported, _identity_match, _ver, _date, _catalog_family, compare_firmware, parse_catalog, download_matched_packages, enrich_missing_package_hashes, _dell_support_package_sha256
 
 
 class FakeDownloadResponse(io.BytesIO):
@@ -20,7 +20,21 @@ class FakeDownloadResponse(io.BytesIO):
         self.close()
 
 
+class FakeDellDetailsResponse(io.BytesIO):
+    def geturl(self):
+        return "https://www.dell.com/support/home/en-us/drivers/driversdetails?driverid=VTDD9"
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+
+
 class FirmwareMatchingTests(unittest.TestCase):
+    def setUp(self):
+        _dell_support_package_sha256.cache_clear()
+
     def test_catalog_sha256_is_extracted(self):
         expected="a"*64
         xml=f'''<Catalog><SoftwareComponent packageID="X" path="FOLDER/file.exe">
@@ -54,6 +68,26 @@ class FirmwareMatchingTests(unittest.TestCase):
         self.assertEqual(len(result),1)
         self.assertEqual(result[0]["source"],"Operator-verified Dell Support portal")
         self.assertEqual(result[0]["status"],"Downloaded and SHA-256 verified")
+
+    def test_public_dell_details_lookup_uses_exact_filename_checksum(self):
+        expected="de1d2479fafd400b8bb1cc3e0a25fc4297faeacf74677642a36fff9d611b3162"
+        page=("<html><body><b>File Name:</b> BIOS_VTDD9_WN64_2.12.2.EXE "
+              "File size: 43 MB SHA-256: "+expected+
+              " <b>File Name:</b> BIOS_VTDD9_LN64_2.12.2.BIN "
+              "SHA-256: "+"a"*64+"</body></html>").encode()
+        row={"Package ID":"VTDD9","Download URL":"https://downloads.dell.com/FOLDER/BIOS_VTDD9_WN64_2.12.2.EXE"}
+        with patch("modules.firmware_engine.urllib.request.urlopen",return_value=FakeDellDetailsResponse(page)):
+            result=enrich_missing_package_hashes([row])
+        self.assertEqual(result[0]["Package SHA256"],expected)
+        self.assertEqual(result[0]["Package SHA256 Source"],"Dell Support public driver details")
+
+    def test_public_dell_details_lookup_does_not_use_another_file_hash(self):
+        page=("<html><body>File Name: BIOS_VTDD9_LN64_2.12.2.BIN "
+              "SHA-256: "+"a"*64+"</body></html>").encode()
+        row={"Package ID":"VTDD9","Download URL":"https://downloads.dell.com/FOLDER/BIOS_VTDD9_WN64_2.12.2.EXE"}
+        with patch("modules.firmware_engine.urllib.request.urlopen",return_value=FakeDellDetailsResponse(page)):
+            result=enrich_missing_package_hashes([row])
+        self.assertNotIn("Package SHA256",result[0])
 
     def test_package_download_rejects_missing_digest_and_non_dell_urls(self):
         rows=[

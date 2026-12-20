@@ -9,7 +9,7 @@ This document defines a safe integration boundary for adding Dell-authoritative 
 1. **Dell Lifecycle Controller catalog (current DFA source).** DFA can download or parse the public Dell catalog and compare its software-component metadata against TSR inventory. This remains the primary firmware package discovery source.
 2. **TechDirect APIs.** Dell documents REST APIs secured with HTTPS and OAuth. The published API set includes Warranty Management, Technical Support Requests, and Self-Dispatch Support Requests. Access is enrolled and managed from the organization's TechDirect API dashboard; Dell supplies the relevant SDKs and API details after enrollment.
 3. **TechDirect custom update catalogs.** Dell documents a portal capability for administrators to curate catalogs of BIOS, driver, firmware, and application updates for managed devices. The public documentation describes the portal workflow; it does not establish a generally available endpoint for DFA to query firmware applicability or release notes.
-4. **Dell Support pages and package release notes.** These can be used as human-verification evidence. DFA must not scrape authenticated pages or infer a supported API contract from undocumented web endpoints.
+4. **Public Dell driver-details pages and package release notes.** When a Lifecycle catalog candidate has a package ID but no SHA-256, DFA reads the public driver-details page for that ID and accepts a digest only when it appears in the download block for the exact package filename. This lookup sends no Service Tag or inventory. Authenticated pages are not accessed or scraped, and the lookup is not treated as a firmware applicability API.
 
 ## Important distinction
 

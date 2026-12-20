@@ -3,7 +3,7 @@ import argparse,json,sys
 from pathlib import Path
 import pandas as pd
 from modules.tsr_parser import parse_tsr
-from modules.firmware_engine import compare_firmware,download_catalog,parse_catalog,save_catalog_metadata
+from modules.firmware_engine import compare_firmware,download_catalog,enrich_missing_package_hashes,parse_catalog,save_catalog_metadata
 
 def _safe_spreadsheet_value(value):
     """Neutralize formula prefixes in untrusted TSR/catalog text."""
@@ -23,7 +23,7 @@ def analyze(tsr,outdir,catalog_path=None,refresh_catalog=False):
     if catalog_path or refresh_catalog:
         try:
             if refresh_catalog or not catalog_path:catalog_path=download_catalog(force=refresh_catalog)
-            manifest,items=parse_catalog(catalog_path);catalog_metadata=save_catalog_metadata(catalog_path,manifest,len(items));comparison=compare_firmware(str(meta.get("Model","")),rows,manifest,items)
+            manifest,items=parse_catalog(catalog_path);catalog_metadata=save_catalog_metadata(catalog_path,manifest,len(items));comparison=enrich_missing_package_hashes(compare_firmware(str(meta.get("Model","")),rows,manifest,items))
             catalog_info={"status":"parsed","source":"Dell Lifecycle Controller Catalog","catalog_file":str(catalog_path),"catalog_version":manifest.get("version",""),"catalog_components":len(items),"catalog_downloaded_utc":catalog_metadata.get("downloaded_utc"),"catalog_processed_utc":catalog_metadata.get("processed_utc")}
         except Exception as exc:warnings.append(f"Catalog processing failed: {exc}");catalog_info={"status":"failed","error":str(exc)}
     report=outdir/f"{base}_firmware_compliance.xlsx"

@@ -1,8 +1,9 @@
 from __future__ import annotations
-import gzip,hashlib,json,re,urllib.request,xml.etree.ElementTree as ET
+import gzip,hashlib,html,json,re,urllib.request,xml.etree.ElementTree as ET
 from datetime import datetime,timezone
+from functools import lru_cache
 from pathlib import Path
-from urllib.parse import unquote,urlsplit
+from urllib.parse import unquote,urlencode,urlsplit
 DEFAULT_CATALOG_URL="https://downloads.dell.com/catalog/Catalog.xml.gz"
 DEFAULT_DOWNLOAD_BASE="https://downloads.dell.com/"
 BROADCOM_17G_GUIDANCE_URL="https://www.dell.com/support/kbdoc/en-us/000365648/poweredge-choosing-the-right-broadcom-firmware-update-for-17g-servers"
@@ -178,6 +179,56 @@ def _ver(s):
 def _url(base,path):
     if path.startswith(("http://","https://")):return path
     return "https://"+base.strip("/")+"/"+path.lstrip("/") if not base.startswith("http") else base.rstrip("/")+"/"+path.lstrip("/")
+
+def _sha256_for_filename(page_text,filename):
+    """Find a Dell-published SHA-256 in the download block for one exact file."""
+    text=re.sub(r"(?is)<(script|style)\b[^>]*>.*?</\1\s*>"," ",str(page_text or ""))
+    text=html.unescape(re.sub(r"(?s)<[^>]+>"," ",text))
+    text=re.sub(r"\s+"," ",text).strip()
+    target=re.escape(filename)
+    name_pattern=re.compile(r"File\s*Name\s*:\s*"+target+r"(?=\s|$)",re.I)
+    for match in name_pattern.finditer(text):
+        next_file=re.search(r"File\s*Name\s*:",text[match.end():],re.I)
+        section=text[match.start():match.end()+next_file.start() if next_file else len(text)]
+        digest=re.search(r"SHA\s*[- ]?\s*256\s*:\s*([a-f0-9]{64})\b",section,re.I)
+        if digest:return digest.group(1).lower()
+    return ""
+
+@lru_cache(maxsize=512)
+def _dell_support_package_sha256(package_id,filename):
+    """Read a checksum from Dell's public driver-details page, when available."""
+    package_id=str(package_id or "").strip()
+    filename=str(filename or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9]{4,12}",package_id) or not filename:
+        return ""
+    url="https://www.dell.com/support/home/en-us/drivers/driversdetails?"+urlencode({"driverid":package_id})
+    try:
+        request=urllib.request.Request(url,headers={"User-Agent":"Dell-Firmware-Analyzer/3.0 read-only"})
+        with urllib.request.urlopen(request,timeout=20) as response:
+            final=urlsplit(response.geturl())
+            if final.scheme!="https" or final.hostname not in ("dell.com","www.dell.com"):
+                return ""
+            page=response.read(10*1024*1024+1)
+        if len(page)>10*1024*1024:return ""
+        return _sha256_for_filename(page.decode("utf-8","replace"),filename)
+    except Exception:
+        return ""
+
+def enrich_missing_package_hashes(recommendations):
+    """Fill missing catalog hashes from matching files on public Dell detail pages."""
+    enriched=[]
+    for recommendation in recommendations:
+        row=dict(recommendation)
+        if not str(row.get("Package SHA256") or "").strip():
+            url=urlsplit(str(row.get("Download URL") or ""))
+            filename=Path(unquote(url.path)).name
+            package_id=row.get("Package ID") or row.get("Release ID") or ""
+            digest=_dell_support_package_sha256(str(package_id),filename)
+            if digest:
+                row["Package SHA256"]=digest
+                row["Package SHA256 Source"]="Dell Support public driver details"
+        enriched.append(row)
+    return enriched
 
 def download_matched_packages(recommendations,destination="downloads",max_bytes=MAX_PACKAGE_BYTES):
     """Download exact Dell candidates and verify the supplied SHA-256.

@@ -1,6 +1,6 @@
 # Operator-supplied Dell Support evidence
 
-DFA can attach details that an operator manually verifies in Dell Support to its existing firmware recommendation rows. This is an evidence-capture feature, not an authenticated Dell API integration.
+DFA can attach details that an operator manually verifies in Dell Support to its existing firmware recommendation rows. This is an optional fallback for evidence the catalog and public Dell driver-details page do not provide; it is not an authenticated Dell API integration.
 
 ## Workflow
 
@@ -42,7 +42,7 @@ The imported record is attached only when component name and any supplied instal
 
 Replace every example value with details actually verified on Dell Support. Every evidence entry must include `component`, `installed_version`, and at least one scope field: `hardware_model`, `hardware_part_number`, or `supported_systems`. The URLs must use HTTPS and a Dell-owned hostname. Do not fabricate package IDs, release IDs, version numbers, dates, or applicability.
 
-`package_sha256` is optional. To enable a package download from imported evidence, provide both `download_url` and the 64-character SHA-256 digest shown by Dell. Hashed evidence downloads are restricted to `downloads.dell.com`. DFA checks the downloaded bytes against the supplied digest and deletes a failed download. The digest is operator-supplied evidence, so verify it against Dell's package page before relying on it. Records without a digest can still attach a portal link, but DFA will not download them.
+`package_sha256` is optional. To enable a package download from imported evidence, provide both `download_url` and the 64-character SHA-256 digest shown by Dell. Hashed evidence downloads are restricted to `downloads.dell.com`. DFA checks the downloaded bytes against the supplied digest and deletes a failed download. The digest is operator-supplied evidence, so verify it against Dell's package page before relying on it. Records without a digest can still attach a portal link. DFA first looks for hashes in the catalog and matching public Dell driver-details page; when neither has a hash, it will not download the package.
 
 ## Safety rules
 
@@ -51,6 +51,6 @@ Replace every example value with details actually verified on Dell Support. Ever
 - Do not upload TSR archives to this feature or to Dell.
 - The evidence file is limited to 1 MB.
 - Evidence remains labeled **Operator-verified Dell Support portal** and **Evidence attached - manual verification required**.
-- DFA does not change an update candidate to approved and does not install or flash firmware. It can download a direct `downloads.dell.com` package URL when the imported evidence includes a SHA-256 digest; the digest check confirms byte equality to the supplied value, not package applicability or safety.
+- DFA does not change an update candidate to approved and does not install or flash firmware. It can download a direct `downloads.dell.com` package URL when Dell's catalog, Dell's public driver-details page, or imported evidence supplies a SHA-256 digest; the digest check confirms byte equality to that value, not package applicability or safety.
 - A manually entered record is an operator assertion. Verify it against the official package page and release notes before relying on it.
 - The current version supports one evidence object per recommendation row; create separate files/entries carefully where components differ.
